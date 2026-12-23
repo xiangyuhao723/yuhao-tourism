@@ -1453,8 +1453,10 @@ a {
   }
 }
 
-/* 窄屏：照片在上、感想在下面，胶片条贴底 */
-@media (max-width: 900px) {
+/* 窄屏**竖屏**：照片在上、感想在下面，胶片条贴底。
+   横屏的手机（宽 812 高 375 这类）不套这套——那样照片只剩 195px 高，
+   还是左右两栏更划算，见下面那条 max-height 规则 */
+@media (max-width: 900px) and (orientation: portrait) {
   .viewer-body {
     flex-direction: column-reverse;
     gap: 10px;
@@ -1489,8 +1491,63 @@ a {
     width: auto;
     max-height: 46vh;
   }
+  /* 手机上展开「改位置」那块时，重点全在选点上：
+     收起胶片条、让文字栏自己占满剩下的空间、地图缩到一屏能装下，
+     否则 210px 的地图会掉到屏幕外，得在窄栏里滚动才看到 */
+  .viewer-body.is-editing:has(.viewer-edit-picker) .viewer-side {
+    max-height: none;
+    flex: 1 1 auto;
+  }
+  .viewer-body:has(.viewer-edit-picker) .viewer-stagearea {
+    flex: 0 0 118px;
+    min-height: 0;
+  }
+  .viewer-body:has(.viewer-edit-picker) .viewer-edit-caption {
+    min-height: 56px;
+  }
+  .viewer-body:has(.viewer-edit-picker) .viewer-edit-extra .muted {
+    display: none;
+  }
+  .viewer-body:has(.viewer-edit-picker) ~ .viewer-bottom {
+    display: none;
+  }
+  .viewer-body:has(.viewer-edit-picker) .picker-map {
+    height: 168px;
+  }
   .viewer-edit-caption {
     min-height: 110px;
+  }
+}
+
+/* 矮视口（横屏手机、被压扁的桌面窗口）：左右两栏保留，但把栏宽、胶片条和
+   选点地图都收一档，尽量让照片自己拿到那点宝贵的高度 */
+@media (max-height: 560px) {
+  .viewer-body {
+    gap: 14px;
+    padding: 0 12px;
+  }
+  .viewer-side {
+    width: 236px;
+    padding: 2px 0;
+  }
+  .viewer-body.is-editing .viewer-side {
+    width: 268px;
+  }
+  .viewer-strip {
+    margin-top: 6px;
+  }
+  .strip-item {
+    width: 50px;
+    height: 34px;
+  }
+  .viewer-edit-caption {
+    min-height: 64px;
+  }
+  .viewer-edit-picker .picker-map {
+    height: 112px;
+  }
+  .album-browser {
+    padding-top: 14px;
   }
 }
 
