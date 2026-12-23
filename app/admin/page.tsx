@@ -18,6 +18,7 @@ interface AdminMedia {
   thumbPath: string | null;
   status: string;
   locationId: string;
+  visibility: string;
 }
 
 interface StatusResponse {
@@ -208,6 +209,20 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title }),
     });
+    void load();
+  }
+
+  /** 切换公开/私密：先改本地（按钮立刻变），再落库刷新 */
+  async function setVisibility(id: string, visibility: "public" | "private") {
+    setData((d) => (d ? { ...d, media: d.media.map((m) => (m.id === id ? { ...m, visibility } : m)) } : d));
+    const res = await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility }),
+    });
+    if (!res.ok) {
+      setMessage(visibility === "private" ? "设为私密失败：请确认已登录" : "恢复公开失败");
+    }
     void load();
   }
 
@@ -479,6 +494,17 @@ export default function AdminPage() {
                   )}
                 </span>
               </span>
+              <button
+                className={`vis-btn${m.visibility === "private" ? " is-private" : ""}`}
+                onClick={() => void setVisibility(m.id, m.visibility === "private" ? "public" : "private")}
+                title={
+                  m.visibility === "private"
+                    ? "仅后台可见：地图、时间线、牌堆里都不会出现。点击改为公开"
+                    : "公开：会出现在地图和相册里。点击改为仅自己可见"
+                }
+              >
+                {m.visibility === "private" ? "私密" : "公开"}
+              </button>
             </li>
           ))}
         </ul>

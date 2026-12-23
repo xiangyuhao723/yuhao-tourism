@@ -13,7 +13,7 @@ export async function GET() {
   return NextResponse.json({
     jobs: jobStats(),
     media,
-    locations: locationsForMap(),
+    locations: locationsForMap({ includePrivate: true }),
     missingLocation: media.filter((m) => m.status === "ready" && !m.locationId).length,
   });
 }

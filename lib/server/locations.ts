@@ -151,8 +151,12 @@ export function locationById(id: string): LocationRow | undefined {
   return getDb().prepare("SELECT * FROM locations WHERE id = ?").get(id) as LocationRow | undefined;
 }
 
-/** 给地图用的位置集合：坐标 + 照片数 + 封面缩略图路径 */
-export function locationsForMap(): {
+/**
+ * 给地图用的位置集合：坐标 + 作品数 + 封面缩略图路径。
+ * 默认只统计**公开**内容：私密的既不计入照片数、不当封面，也不让一个只剩私密作品的位置继续出现在地图上。
+ * 后台要看全量时传 `includePrivate: true`。
+ */
+export function locationsForMap(opts: { includePrivate?: boolean } = {}): {
   id: string;
   name: string;
   lat: number;
@@ -161,27 +165,36 @@ export function locationsForMap(): {
   coverPath: string | null;
 }[] {
   // 封面优先用该位置的照片缩略图，没有照片才用视频封面帧（docs/02 §4.5）
+  const visFilter = opts.includePrivate ? "" : "AND m.visibility != 'private'";
   const rows = getDb()
     .prepare(
-      `SELECT l.id, l.name, l.lat, l.lng, l.media_count,
-              (SELECT mf.path
-                 FROM media m
-                 JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('thumb','poster','large')
-                WHERE m.location_id = l.id AND m.visibility != 'private'
-                  AND m.status IN ('ready','pending')
-                ORDER BY (m.kind = 'video') ASC,
-                         CASE mf.variant WHEN 'thumb' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END ASC,
-                         m.sort_order ASC, m.created_at ASC
-                LIMIT 1) AS cover_path
-         FROM locations l
-        ORDER BY l.media_count DESC`,
+      `SELECT * FROM (
+         SELECT l.id, l.name, l.lat, l.lng,
+                (SELECT COUNT(*)
+                   FROM media m
+                  WHERE m.location_id = l.id
+                    AND m.status IN ('ready','pending')
+                    ${visFilter}) AS visible_count,
+                (SELECT mf.path
+                   FROM media m
+                   JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('thumb','poster','large')
+                  WHERE m.location_id = l.id AND m.visibility != 'private'
+                    AND m.status IN ('ready','pending')
+                  ORDER BY (m.kind = 'video') ASC,
+                           CASE mf.variant WHEN 'thumb' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END ASC,
+                           m.sort_order ASC, m.created_at ASC
+                  LIMIT 1) AS cover_path
+           FROM locations l
+       )
+        WHERE visible_count > 0
+        ORDER BY visible_count DESC`,
     )
     .all() as unknown as {
     id: string;
     name: string;
     lat: number;
     lng: number;
-    media_count: number;
+    visible_count: number;
     cover_path: string | null;
   }[];
 
@@ -190,7 +203,7 @@ export function locationsForMap(): {
     name: l.name,
     lat: l.lat,
     lng: l.lng,
-    mediaCount: l.media_count,
+    mediaCount: l.visible_count,
     coverPath: l.cover_path ?? null,
   }));
 }

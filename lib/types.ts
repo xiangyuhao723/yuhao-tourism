@@ -19,6 +19,8 @@ export interface Media {
   videoPath?: string | null;
   /** 处理状态：pending / ready / failed */
   status?: string;
+  /** 是否对外可见；private 的作品不进地图、时间线与牌堆，只在后台可见 */
+  visibility?: "public" | "private";
 }
 
 export interface Location {

@@ -150,5 +150,6 @@ export function toMedia(row: MediaRow): Media & { thumbPath: string | null; stat
     posterPath: poster?.path ?? null,
     videoPath: video?.path ?? null,
     status: row.status,
+    visibility: row.visibility === "private" ? "private" : "public",
   };
 }

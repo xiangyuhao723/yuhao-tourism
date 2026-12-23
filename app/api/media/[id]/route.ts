@@ -24,7 +24,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const patch: Record<string, unknown> = {};
   if (typeof body.title === "string") patch.title = body.title;
   if (typeof body.caption === "string") patch.caption = body.caption;
-  if (typeof body.visibility === "string") patch.visibility = body.visibility;
+  // 只认这两个值：写错的 visibility 会让作品既不在前台也不在筛选里，等于隐身
+  if (body.visibility === "public" || body.visibility === "private") patch.visibility = body.visibility;
 
   let locationId: string | undefined;
   if (typeof body.lat === "number" && typeof body.lng === "number") {

@@ -796,6 +796,31 @@ a {
   border-bottom: 1px solid var(--line);
 }
 
+/* 公开/私密切换：贴在行尾。私密态用主色，提醒"这张不会出现在地图上" */
+.vis-btn {
+  margin-left: auto;
+  flex: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.vis-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.vis-btn.is-private {
+  border-color: rgba(255, 180, 92, 0.5);
+  background: rgba(255, 180, 92, 0.12);
+  color: var(--accent-soft);
+}
+
 .admin-thumb img {
   width: 72px;
   height: 48px;
