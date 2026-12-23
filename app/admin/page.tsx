@@ -245,12 +245,12 @@ export default function AdminPage() {
   }
 
   /** 两段式删除：第一次点只进"待确认"，五秒内再点才真删（服务端删前会自动打快照） */
-  async function removeMedia(id: string) {
+  async function removeMedia(id: string): Promise<boolean> {
     if (confirmDelete !== id) {
       setConfirmDelete(id);
       setMessage("再点一次「确认删除」才会真删；原始文件会一起删掉，删前服务端自动打一份快照");
       window.setTimeout(() => setConfirmDelete((cur) => (cur === id ? null : cur)), 5000);
-      return;
+      return false;
     }
     setDeleteBusy(id);
     const res = await fetch(`/api/media/${id}`, { method: "DELETE" });
@@ -258,7 +258,12 @@ export default function AdminPage() {
     setMessage(res.ok ? body.message ?? "已删除" : body.error ?? "删除失败");
     setConfirmDelete(null);
     setDeleteBusy(null);
-    if (res.ok) void load();
+    if (res.ok) {
+      // 从浮层里删的，删完就该关掉，否则停在一条已经不存在的记录上
+      setEditing((cur) => (cur !== null && data?.media[cur]?.id === id ? null : cur));
+      void load();
+    }
+    return res.ok;
   }
 
   async function makeBackup() {
@@ -324,6 +329,11 @@ export default function AdminPage() {
   }
 
   const missing = data?.media.filter((m) => m.status === "ready" && !m.locationId) ?? [];
+  // 浮层当前编辑的那条（列表刷新后 index 可能越界，夹一下）
+  const editingMedia =
+    editing === null || !data || data.media.length === 0
+      ? undefined
+      : data.media[Math.min(editing, data.media.length - 1)];
 
   return (
     <main className="admin">
@@ -702,14 +712,21 @@ export default function AdminPage() {
         )}
       </section>
 
-      {editing !== null && (data?.media.length ?? 0) > 0 && (
+      {editingMedia && (
         <PhotoViewer
           media={data!.media}
-          index={Math.min(editing, data!.media.length - 1)}
+          index={data!.media.indexOf(editingMedia)}
           onIndexChange={setEditing}
           onClose={() => setEditing(null)}
           editable
           onSaved={applyEdited}
+          onToggleVisibility={(id) => {
+            const m = data?.media.find((x) => x.id === id);
+            if (m) void setVisibility(id, m.visibility === "private" ? "public" : "private");
+          }}
+          onDelete={(id) => void removeMedia(id)}
+          deleteArmed={confirmDelete === editingMedia.id}
+          deleting={deleteBusy === editingMedia.id}
         />
       )}
     </main>

@@ -16,6 +16,10 @@ export default function PhotoViewer({
   onClose,
   editable = false,
   onSaved,
+  onToggleVisibility,
+  onDelete,
+  deleteArmed = false,
+  deleting = false,
 }: {
   media: Media[];
   index: number;
@@ -25,6 +29,11 @@ export default function PhotoViewer({
   editable?: boolean;
   /** 保存成功后回传，供外层同步列表 */
   onSaved?: (id: string, patch: { title: string; caption: string }) => void;
+  /** 公开/私密开关，以及两段式删除（外层持有确认状态，列表和浮层共用一套） */
+  onToggleVisibility?: (id: string) => void;
+  onDelete?: (id: string) => void;
+  deleteArmed?: boolean;
+  deleting?: boolean;
 }) {
   const [drag, setDrag] = useState(0);
   // 原图按需加载：默认只取派生大图，点了「查看原图」才去要全尺寸（并先给访客看体积）
@@ -127,7 +136,15 @@ export default function PhotoViewer({
           onPointerUp={(e) => editable && e.stopPropagation()}
         >
           {editable ? (
-            <MediaEditor key={current.id} media={current} onSaved={onSaved} />
+            <MediaEditor
+              key={current.id}
+              media={current}
+              onSaved={onSaved}
+              onToggleVisibility={onToggleVisibility}
+              onDelete={onDelete}
+              deleteArmed={deleteArmed}
+              deleting={deleting}
+            />
           ) : (
             <>
               <div className="viewer-title">
@@ -235,9 +252,17 @@ export default function PhotoViewer({
 function MediaEditor({
   media,
   onSaved,
+  onToggleVisibility,
+  onDelete,
+  deleteArmed,
+  deleting,
 }: {
   media: Media;
   onSaved?: (id: string, patch: { title: string; caption: string }) => void;
+  onToggleVisibility?: (id: string) => void;
+  onDelete?: (id: string) => void;
+  deleteArmed?: boolean;
+  deleting?: boolean;
 }) {
   const [title, setTitle] = useState(media.title);
   const [caption, setCaption] = useState(media.caption);
@@ -302,6 +327,38 @@ function MediaEditor({
           {error || (dirty ? "未保存 · ⌘/Ctrl + Enter" : savedAt ? "已保存 ✓" : "还没有改动")}
         </span>
       </div>
+
+      {(onToggleVisibility || onDelete) && (
+        <div className="viewer-edit-extra">
+          {onToggleVisibility && (
+            <button
+              className={`vis-btn${media.visibility === "private" ? " is-private" : ""}`}
+              onClick={() => onToggleVisibility(media.id)}
+              title={
+                media.visibility === "private"
+                  ? "当前私密：只有后台看得到，地图、时间线、牌堆里都不会出现。点击改为公开"
+                  : "当前公开：任何人打开网站都能看到。点击改为仅自己可见"
+              }
+            >
+              {media.visibility === "private" ? "私密" : "公开"}
+            </button>
+          )}
+          {onDelete && (
+            <button
+              className={`del-btn${deleteArmed ? " is-armed" : ""}`}
+              onClick={() => onDelete(media.id)}
+              disabled={deleting}
+            >
+              {deleting ? "删除中…" : deleteArmed ? "确认删除?" : "删除这个作品"}
+            </button>
+          )}
+          <span className="muted">
+            {deleteArmed
+              ? "再点一次就真删：原图与派生图一起删，删前服务端自动打一份快照"
+              : "开关和删除与列表里那两个按钮是同一件事"}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

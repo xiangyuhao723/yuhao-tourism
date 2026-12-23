@@ -1126,6 +1126,22 @@ a {
   gap: 12px;
 }
 
+/* 浮层里的公开/私密与删除，复用列表行那两个按钮的样式 */
+.viewer-edit-extra {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.viewer-edit-extra .muted {
+  flex: 1 0 100%;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .viewer-body.is-editing .viewer-side {
   width: 360px;
 }
