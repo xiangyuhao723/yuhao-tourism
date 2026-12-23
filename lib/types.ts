@@ -13,6 +13,10 @@ export interface Media {
   hue: number;
   /** 派生图路径（相对 media 目录），有真实照片时才有 */
   thumbPath?: string | null;
+  /** 全屏查看用的大图（长边 1600），相对 media 目录 */
+  largePath?: string | null;
+  /** 原图字节数，用来显示"查看原图（4.2MB）" */
+  originalBytes?: number | null;
   /** 视频封面帧（相对 media 目录） */
   posterPath?: string | null;
   /** 转码后的可播放视频（相对 media 目录） */

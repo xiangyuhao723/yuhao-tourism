@@ -228,6 +228,7 @@ export function toMedia(row: MediaRow): Media & { thumbPath: string | null; stat
   const large = fileVariant(row.id, "large");
   const poster = fileVariant(row.id, "poster");
   const video = fileVariant(row.id, "video_720");
+  const original = fileVariant(row.id, "original");
   return {
     id: row.id,
     kind: row.kind as Media["kind"],
@@ -240,6 +241,10 @@ export function toMedia(row: MediaRow): Media & { thumbPath: string | null; stat
     duration: row.duration,
     hue: row.hue ?? 0,
     thumbPath: thumb?.path ?? large?.path ?? poster?.path ?? null,
+    /** 全屏看图用的大图（长边 1600）；没有就退回缩略图 */
+    largePath: large?.path ?? poster?.path ?? null,
+    /** 原图字节数，用来在"查看原图"按钮上先告诉访客要下多大 */
+    originalBytes: original?.bytes ?? null,
     posterPath: poster?.path ?? null,
     videoPath: video?.path ?? null,
     status: row.status,

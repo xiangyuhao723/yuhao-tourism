@@ -39,16 +39,20 @@ export function MediaImage({
   media,
   className,
   showBadge = true,
+  variant = "thumb",
 }: {
   media: Media;
   className?: string;
   showBadge?: boolean;
+  /** thumb = 列表用的 600px；large = 全屏查看用的大图 */
+  variant?: "thumb" | "large";
 }) {
-  if (media.thumbPath) {
+  const src = variant === "large" ? media.largePath ?? media.thumbPath : media.thumbPath;
+  if (src) {
     return (
       <div className={`media-img ${className ?? ""}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`/api/file/${media.thumbPath}`} alt={media.title} />
+        <img src={`/api/file/${src}`} alt={media.title} />
         {showBadge && media.kind === "video" && media.duration !== null && (
           <span className="media-badge">
             ▶ {Math.floor(media.duration / 60)}:{String(media.duration % 60).padStart(2, "0")}

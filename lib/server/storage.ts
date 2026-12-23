@@ -68,9 +68,15 @@ export async function makePhotoDerivatives(
   const meta = await sharp(originalAbs, { failOn: "none" }).metadata();
   const base = sharp(originalAbs, { failOn: "none" }).rotate();
 
-  const ratio = meta.width && meta.height ? meta.height / meta.width : null;
+  // metadata() 给的是**未旋转**的存储尺寸，而 .rotate() 会按 EXIF Orientation 转正。
+  // orientation 5–8（手机竖拍的常见取值）宽高是互换的，不换算就会把竖屏照片记成横屏尺寸。
+  const swapped = (meta.orientation ?? 1) >= 5;
+  const dispWidth = meta.width ? (swapped ? meta.height ?? meta.width : meta.width) : null;
+  const dispHeight = meta.height ? (swapped ? meta.width ?? meta.height : meta.height) : null;
+
+  const ratio = dispWidth && dispHeight ? dispHeight / dispWidth : null;
   const scaled = (target: number) => {
-    const w = Math.min(target, meta.width ?? target);
+    const w = Math.min(target, dispWidth ?? target);
     return { width: w, height: ratio ? Math.round(w * ratio) : null };
   };
 
@@ -90,7 +96,7 @@ export async function makePhotoDerivatives(
     .toFile(path.join(dir, "thumb.webp"));
   await write("thumb", "thumb.webp", thumb.width, thumb.height, "webp");
 
-  return { files: out, width: meta.width ?? null, height: meta.height ?? null };
+  return { files: out, width: dispWidth ?? null, height: dispHeight ?? null };
 }
 
 /** 内容指纹，用于去重与占位图配色 */

@@ -20,18 +20,22 @@ export default function PhotoViewer({
   onClose: () => void;
 }) {
   const [drag, setDrag] = useState(0);
+  // 原图按需加载：默认只取派生大图，点了「查看原图」才去要全尺寸（并先给访客看体积）
+  const [wantFull, setWantFull] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const startX = useRef<number | null>(null);
   const startY = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const current = media[index];
 
-  // 切到别的媒体时，正在播的视频停下并复位
+  // 切到别的媒体时，正在播的视频停下并复位，原图状态也退回派生图
   useEffect(() => {
     const v = videoRef.current;
     if (v) {
       v.pause();
       v.currentTime = 0;
     }
+    setWantFull(false);
   }, [index]);
 
   useEffect(() => {
@@ -45,6 +49,18 @@ export default function PhotoViewer({
   }, [index, media.length, onIndexChange, onClose]);
 
   if (!current) return null;
+
+  const isPhoto = current.kind === "photo";
+  const ghostSrc = current.thumbPath ? `/api/file/${current.thumbPath}` : null;
+  const mainSrc = isPhoto
+    ? wantFull
+      ? `/api/media/${current.id}/original`
+      : current.largePath
+        ? `/api/file/${current.largePath}`
+        : ghostSrc
+    : null;
+  const mainReady = !!mainSrc && loadedSrc === mainSrc;
+  const fullMB = current.originalBytes && current.originalBytes > 100 * 1024 ? `${(current.originalBytes / 1024 / 1024).toFixed(1)}MB` : "";
 
   return (
     <div
@@ -74,6 +90,16 @@ export default function PhotoViewer({
         <span className="viewer-count">
           {index + 1} / {media.length}
         </span>
+        {isPhoto && (
+          <button
+            className="viewer-full-btn"
+            onClick={() => setWantFull((v) => !v)}
+            disabled={!mainSrc}
+          >
+            {wantFull ? "← 看清爽版" : `查看原图${fullMB ? ` · ${fullMB}` : ""}`}
+            {wantFull && !mainReady ? "（出图中…）" : ""}
+          </button>
+        )}
         <button className="viewer-close" onClick={onClose} aria-label="关闭">
           ✕
         </button>
@@ -99,6 +125,21 @@ export default function PhotoViewer({
                 preload="metadata"
               />
             </div>
+          ) : isPhoto && mainSrc ? (
+            <>
+              {/* 先铺一层缩略图当底，大图/原图到了再淡入，切换时不会出现白屏等下载 */}
+              <div className={`viewer-img ${mainReady ? "is-ready" : ""}`}>
+                {ghostSrc && <img className="viewer-ghost" src={ghostSrc} alt="" aria-hidden />}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className="viewer-main"
+                  src={mainSrc}
+                  alt={current.title}
+                  onLoad={() => setLoadedSrc(mainSrc)}
+                  onError={() => setWantFull(false)}
+                />
+              </div>
+            </>
           ) : (
             <>
               <MediaImage media={current} className="viewer-img" />
