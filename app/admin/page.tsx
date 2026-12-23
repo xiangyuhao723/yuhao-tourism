@@ -44,6 +44,9 @@ export default function AdminPage() {
   const [picking, setPicking] = useState<string | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupBusy, setBackupBusy] = useState(false);
+  // 删快照的两段式确认：和删作品那套一样，点一次进"待确认"，五秒内再点才真删
+  const [armedBackup, setArmedBackup] = useState<string | null>(null);
+  const [backupDeleting, setBackupDeleting] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<Record<string, string>>({});
   const [syncTarget, setSyncTarget] = useState<string | null>(null);
   const [syncKeep, setSyncKeep] = useState(10);
@@ -328,6 +331,30 @@ export default function AdminPage() {
       void loadBackups();
     } else {
       setMessage(body.error ?? "备份失败");
+    }
+  }
+
+  /** 删除一份快照：第一次点只进"待确认"，五秒内再点才真删（服务端还会挡住删掉最后一份） */
+  async function removeBackup(name: string) {
+    if (armedBackup !== name) {
+      setArmedBackup(name);
+      setMessage("再点一次「确认删除」才会真删这份快照；删掉后就回滚不到这个时间点了（作品本身不受影响）");
+      window.setTimeout(() => setArmedBackup((cur) => (cur === name ? null : cur)), 5000);
+      return;
+    }
+    setBackupDeleting(name);
+    const res = await fetch(`/api/admin/backup/${encodeURIComponent(name)}`, { method: "DELETE" });
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      error?: string;
+      backups?: Backup[];
+    };
+    setMessage(res.ok ? body.message ?? "已删除快照" : body.error ?? "删除失败");
+    setArmedBackup(null);
+    setBackupDeleting(null);
+    if (res.ok) {
+      if (body.backups) setBackups(body.backups);
+      else void loadBackups();
     }
   }
 
@@ -756,7 +783,11 @@ export default function AdminPage() {
           <button className="solid-btn" onClick={() => void makeBackup()} disabled={backupBusy}>
             {backupBusy ? "打包中…" : "立即备份"}
           </button>
-          <span className="muted">快照存于 data/runtime/backups/，推到机器之外见下一节</span>
+          <span className="muted">
+            共 {backups.length} 份 · 占磁盘 {(backups.reduce((n, b) => n + b.bytes, 0) / 1024 / 1024).toFixed(0)}MB。
+            一份快照就是那一刻<b>数据库 + 原图 + 派生图的完整副本</b>，删掉只清磁盘，不会动网站上的任何作品；
+            但删掉之后就没法回滚到那个时间点了。推到机器之外见下一节
+          </span>
         </div>
         {backups.length > 0 && (
           <ul className="admin-list backup-list">
@@ -776,6 +807,18 @@ export default function AdminPage() {
                 </span>
                 <button className="ghost-btn" onClick={() => void verifyBackup(b.name)}>
                   校验
+                </button>
+                <button
+                  className={`del-btn${armedBackup === b.name ? " is-armed" : ""}`}
+                  onClick={() => void removeBackup(b.name)}
+                  disabled={backupDeleting === b.name}
+                  title={
+                    armedBackup === b.name
+                      ? "再点一次：把这份快照从磁盘删掉，之后回滚不到这个时间点了"
+                      : "删除这份快照（只删快照文件，网站上的作品与数据库不动）"
+                  }
+                >
+                  {backupDeleting === b.name ? "删除中…" : armedBackup === b.name ? "确认删除?" : "删除"}
                 </button>
               </li>
             ))}

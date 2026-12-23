@@ -282,6 +282,35 @@ export function listBackups(dataDir: string): BackupInfo[] {
   return out.sort((a, b) => b.name.localeCompare(a.name));
 }
 
+/**
+ * 删一份快照。
+ *
+ * 快照是唯一能回滚的东西，所以这里比删作品还收紧：
+ *  - 名字必须是 listBackups 认得的那种（`backup-….tar.gz`），带斜杠或 `..` 直接拒；
+ *  - 解析出来的路径必须仍落在 data/runtime/backups 里面；
+ *  - **只剩最后一份时拒绝** —— 清磁盘不该把唯一的回滚点一起清没，先做一次新备份再删旧的。
+ */
+export type DeleteBackupResult =
+  | { ok: true; bytes: number }
+  | { ok: false; missing: boolean; error: string };
+
+export function deleteBackup(dataDir: string, name: string): DeleteBackupResult {
+  const dir = path.resolve(backupsDir(dataDir));
+  if (!/^backup-[A-Za-z0-9._-]+\.tar\.gz$/.test(name) || name.includes("..")) {
+    return { ok: false, missing: false, error: "快照名不合法" };
+  }
+  const file = path.resolve(dir, name);
+  if (!file.startsWith(dir + path.sep)) return { ok: false, missing: false, error: "快照名不合法" };
+  const info = statSync(file, { throwIfNoEntry: false });
+  if (!info?.isFile()) return { ok: false, missing: true, error: "找不到这个快照" };
+  const others = readdirSync(dir).filter((n) => n !== name && /^backup-.*\.tar\.gz$/.test(n));
+  if (others.length === 0) {
+    return { ok: false, missing: false, error: "这是仅剩的最后一份快照：先点「立即备份」再删，别把唯一的回滚点清掉" };
+  }
+  rmSync(file);
+  return { ok: true, bytes: info.size };
+}
+
 export interface RestoreResult {
   ok: boolean;
   targetDir: string;
