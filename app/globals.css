@@ -377,7 +377,8 @@ a {
 .viewer {
   position: fixed;
   inset: 0;
-  background: rgba(3, 6, 10, 0.97);
+  /* 完全不透明：底下的后台列表 / 地图不会透上来干扰读感想 */
+  background: #03060a;
   z-index: 30;
   display: flex;
   flex-direction: column;
