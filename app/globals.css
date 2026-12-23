@@ -761,6 +761,52 @@ a {
   margin: 4px 0;
 }
 
+/* 选完文件后停在"待上传"区，点「上传这批」才提交 */
+.upload-stage {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.upload-stage-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.upload-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-file em {
+  font-style: normal;
+  color: var(--muted);
+}
+
+.upload-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-stage-actions .muted {
+  margin-right: auto;
+}
+
 .muted {
   color: var(--muted);
   font-size: 12px;
@@ -960,6 +1006,15 @@ a {
 
 .place-search-results button:hover {
   background: rgba(255, 180, 92, 0.14);
+}
+
+/* 搜不到候选时的提示，贴在输入框下面，不占额外高度 */
+.place-search-empty {
+  position: absolute;
+  top: 100%;
+  left: 2px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 /* 上传面板的位置区块（F8 批量标位置） */

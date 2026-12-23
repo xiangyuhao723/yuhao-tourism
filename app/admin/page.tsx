@@ -58,6 +58,8 @@ export default function AdminPage() {
   const [numeric, setNumeric] = useState({ lat: "", lng: "" });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadBackups = useCallback(async () => {
@@ -117,10 +119,10 @@ export default function AdminPage() {
     }
   }
 
-  /** 面板里选好的位置随这批文件一起提交；没勾"应用到全部"就只标第一张 */
-  async function upload(files: FileList | File[] | null) {
+  /** 面板里选好的位置随这批文件一起提交；没勾"应用到全部"就只标第一张。返回是否成功，失败时待上传列表要留着 */
+  async function upload(files: FileList | File[] | null): Promise<boolean> {
     const list = Array.from(files ?? []);
-    if (!list.length) return;
+    if (!list.length) return false;
     const manual = locMode !== "auto" ? batch : null;
 
     const groups: { items: File[]; loc: typeof manual }[] = [];
@@ -144,7 +146,7 @@ export default function AdminPage() {
       const body = await res.json();
       if (!res.ok) {
         setMessage(body.error ?? "上传失败");
-        return;
+        return false;
       }
       accepted += body.accepted?.length ?? 0;
       rejected += body.rejected?.length ?? 0;
@@ -158,6 +160,22 @@ export default function AdminPage() {
         : `已接收 ${accepted} 个，正在解析 EXIF${tail}`,
     );
     void load();
+    return true;
+  }
+
+  /** 点「上传这批」才真正提交：选完文件先停在待上传列表里，方便核对数量和位置对不对 */
+  async function submitUpload() {
+    if (!pending.length || uploading) return;
+    setUploading(true);
+    try {
+      // 失败就留着这批，改一下还能重试，不用重新选文件
+      if (await upload(pending)) {
+        setPending([]);
+        if (fileRef.current) fileRef.current.value = "";
+      }
+    } finally {
+      setUploading(false);
+    }
   }
 
   function applyNumeric() {
@@ -325,36 +343,8 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <section
-        className={`dropzone ${dragging ? "is-dragging" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void upload(e.dataTransfer.files);
-        }}
-        onClick={() => fileRef.current?.click()}
-      >
-        <p>把照片拖到这里，或点击选择</p>
-        <p className="muted">原文件会先落盘，再解析 EXIF 坐标与拍摄时间</p>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => void upload(e.target.files)}
-        />
-      </section>
-
-      {message && <div className="admin-message">{message}</div>}
-
       <section className="admin-section loc-block">
-        <h2>这批的位置</h2>
+        <h2>1 · 这批的位置</h2>
         <div className="loc-modes">
           {(
             [
@@ -439,6 +429,69 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+
+      <section
+        className={`dropzone ${dragging ? "is-dragging" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          setPending(Array.from(e.dataTransfer.files));
+        }}
+        onClick={() => fileRef.current?.click()}
+      >
+        <p>{batch ? "2 · 位置选好了，把照片拖进来" : "2 · 把照片拖到这里，或点击选择"}</p>
+        <p className="muted">
+          {batch ? (
+            <>
+              这批会钉到 <b>{batch.name || "手动坐标"}</b>
+              {applyAll ? "（本批全部文件）" : "（只标第一个）"} · 选完文件要点下面的「上传这批」才开始
+            </>
+          ) : (
+            <>先选上面这批的位置；不选就按照片自带的 GPS 定位。选完文件要点「上传这批」才开始</>
+          )}
+        </p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          hidden
+          onChange={(e) => setPending(Array.from(e.target.files ?? []))}
+        />
+      </section>
+
+      {pending.length > 0 && (
+        <div className="upload-stage">
+          <div className="upload-stage-files">
+            {pending.slice(0, 8).map((f, i) => (
+              <span key={`${f.name}-${i}`} className="upload-file">
+                {f.name}
+                <em>{(f.size / 1024 / 1024).toFixed(1)}MB</em>
+              </span>
+            ))}
+            {pending.length > 8 && <span className="muted">…共 {pending.length} 个</span>}
+          </div>
+          <div className="upload-stage-actions">
+            <span className="muted">
+              {pending.length} 个文件 · {(pending.reduce((s, f) => s + f.size, 0) / 1024 / 1024).toFixed(1)}MB ·
+              目标：{batch ? batch.name || "手动坐标" : "自动读取 GPS"}
+            </span>
+            <button className="ghost-btn" onClick={() => setPending([])} disabled={uploading}>
+              清空
+            </button>
+            <button className="solid-btn" onClick={() => void submitUpload()} disabled={uploading}>
+              {uploading ? "上传中…" : "上传这批"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {message && <div className="admin-message">{message}</div>}
 
       {missing.length > 0 && (
         <section className="admin-section">

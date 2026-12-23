@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { searchPlaces } from "@/lib/data";
 import type { Location, SearchHit } from "@/lib/types";
 
@@ -36,33 +36,47 @@ export default function SearchBox({
   const [open, setOpen] = useState(false);
   const [remote, setRemote] = useState<SearchHit[]>([]);
 
-  // 高德在线结果（服务端代理，key 不出浏览器）；输入停 300ms 再问
+  // 高德在线结果（服务端代理，key 不出浏览器）；输入停 300ms 再问。
+  // 只采用最后一次请求的结果——打字快时旧响应晚到会把新结果盖掉（表现为"返回不对的地名"）
+  const seq = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     const text = q.trim();
+    abortRef.current?.abort();
     if (text.length < 2) {
       setRemote([]);
       return;
     }
-    const timer = window.setTimeout(() => {
-      fetch(`/api/geocode?q=${encodeURIComponent(text)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { hits?: AmapHit[] } | null) => {
-          setRemote(
-            (d?.hits ?? []).map((h) => {
-              // 直辖市会省市同名（北京市·北京市），去掉重复的
-              const parts = [h.province, h.city, h.address].filter(Boolean);
-              const uniq = parts.filter((p, i) => parts.indexOf(p) === i);
-              return {
-                kind: "place" as const,
-                label: h.name,
-                sublabel: uniq.join(" · "),
-                lat: h.lat,
-                lng: h.lng,
-              };
-            }),
-          );
-        })
-        .catch(() => setRemote([]));
+    const mine = ++seq.current;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(text)}`, { signal: ctrl.signal });
+        const d = (res.ok ? await res.json() : null) as { hits?: AmapHit[] } | null;
+        if (seq.current !== mine) return;
+        const ranked = (d?.hits ?? []).sort(
+          (a, b) =>
+            Number(a.name.toLowerCase() !== text.toLowerCase()) -
+            Number(b.name.toLowerCase() !== text.toLowerCase()),
+        );
+        setRemote(
+          ranked.map((h) => {
+            // 直辖市会省市同名（北京市·北京市），去掉重复的
+            const parts = [h.province, h.city, h.address].filter(Boolean);
+            const uniq = parts.filter((p, i) => parts.indexOf(p) === i);
+            return {
+              kind: "place" as const,
+              label: h.name,
+              sublabel: uniq.join(" · "),
+              lat: h.lat,
+              lng: h.lng,
+            };
+          }),
+        );
+      } catch (err) {
+        if (seq.current === mine && (err as Error).name !== "AbortError") setRemote([]);
+      }
     }, 300);
     return () => window.clearTimeout(timer);
   }, [q]);
