@@ -24,8 +24,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   };
 
   const patch: Record<string, unknown> = {};
-  if (typeof body.title === "string") patch.title = body.title;
-  if (typeof body.caption === "string") patch.caption = body.caption;
+  // 长度要有上限：这是公开页会整段渲染的文本，不能由着请求塞几十万字进来
+  if (typeof body.title === "string") patch.title = body.title.trim().slice(0, 200);
+  if (typeof body.caption === "string") patch.caption = body.caption.trim().slice(0, 4000);
   // 只认这两个值：写错的 visibility 会让作品既不在前台也不在筛选里，等于隐身
   if (body.visibility === "public" || body.visibility === "private") patch.visibility = body.visibility;
 

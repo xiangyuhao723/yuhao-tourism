@@ -64,6 +64,8 @@ export default function AdminPage() {
   const [numeric, setNumeric] = useState({ lat: "", lng: "" });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
+  const [editingNote, setEditingNote] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
   const [pending, setPending] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ index: number; count: number; name: string; sent: number; total: number } | null>(null);
@@ -230,6 +232,23 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title }),
     });
+    void load();
+  }
+
+  /** 保存这张照片的感想（caption）；失败时不要收起编辑框，免得白打一遍字 */
+  async function saveNote(id: string, caption: string) {
+    const res = await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caption }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setMessage(`感想没存上：${body.error ?? "未知错误"}`);
+      return;
+    }
+    setEditingNote(null);
+    setMessage("感想已保存");
     void load();
   }
 
@@ -586,6 +605,46 @@ export default function AdminPage() {
                     <>{m.status === "failed" ? "处理失败" : "处理中"}</>
                   )}
                 </span>
+                {editingNote === m.id ? (
+                  <span className="admin-note-edit">
+                    <textarea
+                      className="admin-note-input"
+                      rows={4}
+                      value={noteDraft}
+                      placeholder="写下这一刻的想法，访客会在照片旁边读到（可换行分段）"
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void saveNote(m.id, noteDraft);
+                      }}
+                    />
+                    <span className="admin-note-actions">
+                      <button className="solid-btn" onClick={() => void saveNote(m.id, noteDraft)}>
+                        保存感想
+                      </button>
+                      <button className="ghost-btn" onClick={() => setEditingNote(null)}>
+                        取消
+                      </button>
+                      <span className="muted">⌘/Ctrl + Enter 保存 · 清空即删掉感想</span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="admin-note-row">
+                    <button
+                      className={`note-btn${m.caption ? " has-note" : ""}`}
+                      onClick={() => {
+                        setEditingNote(m.id);
+                        setNoteDraft(m.caption);
+                      }}
+                    >
+                      {m.caption ? "改感想" : "写感想"}
+                    </button>
+                    {m.caption ? (
+                      <span className="admin-note-preview">{m.caption}</span>
+                    ) : (
+                      <span className="muted">还没写感想</span>
+                    )}
+                  </span>
+                )}
               </span>
               <button
                 className={`vis-btn${m.visibility === "private" ? " is-private" : ""}`}

@@ -105,7 +105,20 @@ export default function PhotoViewer({
         </button>
       </div>
 
-      <div className="viewer-stage" style={{ transform: `translateX(${drag}px)` }}>
+      <div className="viewer-body">
+        {/* 宽屏在左边、窄屏在照片下方（靠 CSS 的 column-reverse 调顺序） */}
+        <aside className="viewer-side">
+          <div className="viewer-title">
+            {current.title}
+            {current.kind === "video" && (
+              <span className="viewer-dur"> {formatDuration(current.duration ?? 0)}</span>
+            )}
+          </div>
+          <div className="viewer-date">{formatDate(current.takenAt)}</div>
+          {current.caption && <p className="viewer-caption">{current.caption}</p>}
+        </aside>
+
+        <div className="viewer-stage" style={{ transform: `translateX(${drag}px)` }}>
         <div className="viewer-frame">
           {current.kind === "video" && current.videoPath ? (
             // 手势停在播放器外：拖动进度条与左右滑动切换互不干扰
@@ -151,20 +164,10 @@ export default function PhotoViewer({
             </>
           )}
         </div>
+        </div>
       </div>
 
       <div className="viewer-bottom">
-        <div className="viewer-meta">
-          <div className="viewer-title">
-            {current.title}
-            {current.kind === "video" && (
-              <span className="viewer-dur"> {formatDuration(current.duration ?? 0)}</span>
-            )}
-          </div>
-          <div className="viewer-date">{formatDate(current.takenAt)}</div>
-          {current.caption && <p className="viewer-caption">{current.caption}</p>}
-        </div>
-
         <div className="viewer-strip">
           {media.map((m, i) => (
             <button
