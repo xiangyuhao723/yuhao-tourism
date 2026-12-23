@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/server/auth";
-import { enqueue, startWorker, tick } from "@/lib/server/jobs";
-import { addMediaFile, insertMedia } from "@/lib/server/media";
+import { startWorker, tick } from "@/lib/server/jobs";
+import { registerOriginal, validCoords } from "@/lib/server/ingest";
 import { MAX_UPLOAD_BYTES, hashHue, isImage, isVideo, saveOriginal } from "@/lib/server/storage";
 
 /**
- * 上传：原始字节先落盘，再排队解析。
- * 任何一步失败都不会丢原文件。
+ * 整份上传（一次 POST 收完）：适合小文件，脚本和老接口继续用。
+ * 后台面板现在走 /api/upload/init → part → complete 的分片通道，大文件才不会被掐断。
+ * 原始字节先落盘，再排队解析；任何一步失败都不会丢原文件。
  */
 export async function POST(req: Request) {
   if (!(await isAdmin())) {
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   if (hasManual) {
     manualLat = Number(rawLat);
     manualLng = Number(rawLng);
-    if (!Number.isFinite(manualLat) || !Number.isFinite(manualLng) || Math.abs(manualLat) > 90 || Math.abs(manualLng) > 180) {
+    if (!validCoords(manualLat, manualLng)) {
       return NextResponse.json({ error: "手动坐标不合法（纬度 ±90，经度 ±180）" }, { status: 400 });
     }
   }
@@ -49,7 +50,10 @@ export async function POST(req: Request) {
       continue;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      rejected.push({ name: file.name, reason: `超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 上限（分片上传未做）` });
+      rejected.push({
+        name: file.name,
+        reason: `整份上传上限 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB，后台面板会自动分片传大的`,
+      });
       continue;
     }
 
@@ -57,25 +61,16 @@ export async function POST(req: Request) {
     const id = `m_${randomUUID()}`;
     const relPath = await saveOriginal(buffer, id, file.name);
 
-    insertMedia({
+    await registerOriginal({
       id,
       kind,
+      relPath,
+      bytes: buffer.length,
       hue: hashHue(buffer),
-      status: "pending",
       lat: hasManual ? manualLat : null,
       lng: hasManual ? manualLng : null,
-      locationSource: hasManual ? "manual" : null,
+      placeName,
     });
-    addMediaFile({
-      media_id: id,
-      variant: "original",
-      path: relPath,
-      bytes: buffer.length,
-      width: null,
-      height: null,
-      format: null,
-    });
-    enqueue("process_media", { mediaId: id, placeName });
 
     accepted.push({ id, name: file.name, status: "pending" });
   }

@@ -4,6 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import LocationPicker from "@/components/admin/LocationPicker";
 import PlaceSearch from "@/components/admin/PlaceSearch";
 import { formatDate } from "@/lib/data";
+import { uploadFileChunked } from "@/lib/uploader";
+
+/** 已传比例，0 字节文件不除零 */
+function pct(sent: number, total: number): number {
+  return total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 100;
+}
 
 interface AdminMedia {
   id: string;
@@ -60,6 +66,7 @@ export default function AdminPage() {
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ index: number; count: number; name: string; sent: number; total: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadBackups = useCallback(async () => {
@@ -119,48 +126,45 @@ export default function AdminPage() {
     }
   }
 
-  /** 面板里选好的位置随这批文件一起提交；没勾"应用到全部"就只标第一张。返回是否成功，失败时待上传列表要留着 */
-  async function upload(files: FileList | File[] | null): Promise<boolean> {
-    const list = Array.from(files ?? []);
-    if (!list.length) return false;
+  /**
+   * 逐个文件分片上传（见 lib/uploader.ts），所以几百 MB 的原片/视频也不会断。
+   * 位置沿用原来的批量语义：勾了"应用到全部"每份都带，没勾只有第一份带。
+   */
+  async function upload(files: File[]): Promise<void> {
+    if (!files.length) return;
     const manual = locMode !== "auto" ? batch : null;
+    const failed = new Set<File>();
+    let ok = 0;
+    let firstError = "";
 
-    const groups: { items: File[]; loc: typeof manual }[] = [];
-    if (manual && applyAll) groups.push({ items: list, loc: manual });
-    else if (manual) groups.push({ items: [list[0]], loc: manual }, { items: list.slice(1), loc: null });
-    else groups.push({ items: list, loc: null });
-
-    setMessage("上传中…");
-    let accepted = 0;
-    let rejected = 0;
-    for (const g of groups) {
-      if (!g.items.length) continue;
-      const fd = new FormData();
-      for (const f of g.items) fd.append("files", f);
-      if (g.loc) {
-        fd.append("lat", String(g.loc.lat));
-        fd.append("lng", String(g.loc.lng));
-        if (g.loc.name) fd.append("placeName", g.loc.name);
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const loc = manual && (applyAll || i === 0) ? manual : null;
+      setMessage(`上传中 ${i + 1}/${files.length} · ${file.name}`);
+      setProgress({ index: i, count: files.length, name: file.name, sent: 0, total: file.size });
+      try {
+        await uploadFileChunked(file, loc, (sent, total) => setProgress((p) => (p ? { ...p, sent, total } : p)));
+        ok++;
+      } catch (err) {
+        failed.add(file);
+        if (!firstError) firstError = (err as Error).message;
       }
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const body = await res.json();
-      if (!res.ok) {
-        setMessage(body.error ?? "上传失败");
-        return false;
-      }
-      accepted += body.accepted?.length ?? 0;
-      rejected += body.rejected?.length ?? 0;
     }
-    const tail = rejected ? `，${rejected} 个被拒` : "";
-    setMessage(
-      manual
-        ? `已接收 ${accepted} 个，其中 ${manual.name || "手动坐标"} 标了 ${
-            applyAll ? accepted : Math.min(1, accepted)
-          } 个${tail}`
-        : `已接收 ${accepted} 个，正在解析 EXIF${tail}`,
-    );
+    setProgress(null);
+
+    if (failed.size) {
+      // 失败的那几份留在待上传列表里，改一下位置或换个网络就能直接重试
+      setPending((prev) => prev.filter((f) => failed.has(f)));
+      setMessage(`${ok} 个已接收，${failed.size} 个失败（${firstError}）；失败的仍在列表里，可直接重试`);
+    } else {
+      setPending([]);
+      setMessage(
+        manual
+          ? `已接收 ${ok} 个，位置：${manual.name || "手动坐标"}；正在后台解析`
+          : `已接收 ${ok} 个，正在后台解析（EXIF / 缩略图 / 视频）`,
+      );
+    }
     void load();
-    return true;
   }
 
   /** 点「上传这批」才真正提交：选完文件先停在待上传列表里，方便核对数量和位置对不对 */
@@ -168,11 +172,8 @@ export default function AdminPage() {
     if (!pending.length || uploading) return;
     setUploading(true);
     try {
-      // 失败就留着这批，改一下还能重试，不用重新选文件
-      if (await upload(pending)) {
-        setPending([]);
-        if (fileRef.current) fileRef.current.value = "";
-      }
+      await upload(pending);
+      if (fileRef.current) fileRef.current.value = "";
     } finally {
       setUploading(false);
     }
@@ -452,7 +453,11 @@ export default function AdminPage() {
               {applyAll ? "（本批全部文件）" : "（只标第一个）"} · 选完文件要点下面的「上传这批」才开始
             </>
           ) : (
-            <>先选上面这批的位置；不选就按照片自带的 GPS 定位。选完文件要点「上传这批」才开始</>
+            <>
+              先选上面这批的位置；不选就按照片自带的 GPS 定位。选完文件要点「上传这批」才开始
+              <br />
+              大文件按 8MB 一片上传，单个文件上限 2GB
+            </>
           )}
         </p>
         <input
@@ -476,6 +481,22 @@ export default function AdminPage() {
             ))}
             {pending.length > 8 && <span className="muted">…共 {pending.length} 个</span>}
           </div>
+          {progress && (
+            <div className="upload-progress">
+              <div className="upload-progress-head">
+                <span>
+                  {progress.index + 1}/{progress.count} · {progress.name}
+                </span>
+                <span className="muted">
+                  {pct(progress.sent, progress.total)}% · {(progress.sent / 1024 / 1024).toFixed(1)}/
+                  {(progress.total / 1024 / 1024).toFixed(1)}MB
+                </span>
+              </div>
+              <div className="upload-progress-bar">
+                <i style={{ width: `${pct(progress.sent, progress.total)}%` }} />
+              </div>
+            </div>
+          )}
           <div className="upload-stage-actions">
             <span className="muted">
               {pending.length} 个文件 · {(pending.reduce((s, f) => s + f.size, 0) / 1024 / 1024).toFixed(1)}MB ·

@@ -807,6 +807,33 @@ a {
   margin-right: auto;
 }
 
+.upload-progress {
+  display: grid;
+  gap: 6px;
+}
+
+.upload-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.upload-progress-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.upload-progress-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
 .muted {
   color: var(--muted);
   font-size: 12px;
