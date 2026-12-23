@@ -10,3 +10,6 @@ data/runtime/
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+# 口令文件：万一有人把生成路径放在项目里，也不能进仓库
+*passphrase*
+*.pass

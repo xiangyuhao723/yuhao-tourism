@@ -10,6 +10,8 @@
     "glyphs": "node scripts/fetch-glyphs.mjs",
     "backup": "node scripts/backup.mjs create",
     "backup:list": "node scripts/backup.mjs list",
+    "passkey": "node scripts/passkey.mjs",
+    "test:envelope": "node scripts/test-envelope.mjs",
     "backup:auto": "node scripts/sync.mjs auto",
     "backup:predeploy": "node scripts/backup.mjs create --reason=pre-deploy && node scripts/sync.mjs push",
     "sync": "node scripts/sync.mjs push",

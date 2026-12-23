@@ -6,7 +6,7 @@
 //   node scripts/sync.mjs auto      先新建一份快照，再推上去（适合挂定时任务）
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { createBackup } from "../lib/server/backup.ts";
+import { createBackup, encryptFile, passphraseFromEnv } from "../lib/server/backup.ts";
 import {
   listRemote,
   syncBackups,
@@ -46,6 +46,21 @@ function resolveTarget() {
   }
 }
 
+/**
+ * 有口令就加密推送：站外那份必须是密文，否则等于把全部原图和 GPS 摆在别人能读的地方。
+ * 没配置口令也允许同步，但会在结果里明确警告。
+ */
+function encryptHook() {
+  try {
+    const pass = passphraseFromEnv(process.env);
+    if (!pass) return null;
+    return (src, dst) => encryptFile(src, dst, pass);
+  } catch (err) {
+    console.error(`✗ ${err.message}`);
+    process.exit(1);
+  }
+}
+
 const [, , cmd, ...rest] = process.argv;
 
 /** 同时支持 --keep=N 和 --keep N 两种写法 */
@@ -71,6 +86,13 @@ if (cmd === "check") {
     console.log("并先 `aws s3 ls --endpoint-url <endpoint>` 确认桶可访问。");
   }
   console.log(`本地  ：${DATA_DIR}/backups`);
+  let passInfo = "⚠️ 未配置 BACKUP_PASSFILE，站外快照是明文";
+  try {
+    if (passphraseFromEnv(process.env)) passInfo = "✓ 已配置口令文件，站外快照加密推送";
+  } catch (err) {
+    passInfo = `✗ ${err.message}`;
+  }
+  console.log(`加密  ：${passInfo}`);
 } else if (cmd === "list") {
   const target = resolveTarget();
   const remote = await listRemote(target);
@@ -80,7 +102,10 @@ if (cmd === "check") {
   }
 } else if (cmd === "push") {
   const target = resolveTarget();
-  const res = await syncBackups(DATA_DIR, target, { keep: Number(getArg("keep")) || undefined });
+  const res = await syncBackups(DATA_DIR, target, {
+    keep: Number(getArg("keep")) || undefined,
+    encrypt: encryptHook(),
+  });
   console.log(`${res.ok ? "✓" : "✗"} ${res.message}`);
   for (const p of res.pushed) console.log(`  + ${p}`);
   for (const p of res.pruned) console.log(`  - ${p}（清理）`);
@@ -89,7 +114,7 @@ if (cmd === "check") {
   const target = resolveTarget();
   const info = await createBackup(DATA_DIR, "cron");
   console.log(`已备份 ${info.name} (${(info.bytes / 1024 / 1024).toFixed(1)}MB)`);
-  const res = await syncBackups(DATA_DIR, target);
+  const res = await syncBackups(DATA_DIR, target, { encrypt: encryptHook() });
   console.log(`${res.ok ? "✓" : "✗"} ${res.message}`);
   for (const p of res.pushed) console.log(`  + ${p}`);
   for (const p of res.pruned) console.log(`  - ${p}（清理）`);

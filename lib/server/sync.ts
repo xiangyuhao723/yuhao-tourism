@@ -47,8 +47,10 @@ export interface SyncResult {
   message: string;
 }
 
-/** 备份文件名固定形如 backup-2026-12-23T01-57-39_d1875f7d.tar.gz */
-const BACKUP_NAME = /^backup-[\w:.-]+\.tar\.gz$/;
+/** 备份文件名固定形如 backup-2026-12-23T01-57-39_d1875f7d.tar.gz（站外那份可能多一个 .enc） */
+const BACKUP_NAME = /^backup-[\w:.-]+\.tar\.gz(\.enc)?$/;
+/** 本地明文快照（加密前的源文件） */
+const PLAIN_NAME = /^backup-[\w:.-]+\.tar\.gz$/;
 
 /** rsync 目的地：本地绝对路径，或 user@host:/绝对路径 */
 const RSYNC_DEST = /^(?:[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:)?\/[A-Za-z0-9._/-]*$/;
@@ -146,13 +148,28 @@ export async function listRemote(t: SyncTarget): Promise<RemoteEntry[]> {
   return listR2(t);
 }
 
-async function pushDir(t: Extract<SyncTarget, { kind: "dir" }>, desired: LocalBackup[]): Promise<string[]> {
+/** 要推的一份：source 是本地明文快照，name 是目标端上的文件名（加密时多一个 .enc） */
+export interface PendingUpload {
+  source: string;
+  name: string;
+}
+
+/** 加密钩子：把本地明文快照写成目标端上的密文信封 */
+export type EncryptFn = (src: string, dst: string) => Promise<void>;
+
+async function pushDir(
+  t: Extract<SyncTarget, { kind: "dir" }>,
+  desired: PendingUpload[],
+  encrypt: EncryptFn | null,
+): Promise<string[]> {
   mkdirSync(t.dir, { recursive: true });
   const have = new Set((await listDir(t.dir)).map((e) => e.name));
   const pushed: string[] = [];
   for (const b of desired) {
     if (have.has(b.name)) continue;
-    copyFileSync(b.file, path.join(t.dir, b.name));
+    const dst = path.join(t.dir, b.name);
+    if (encrypt) await encrypt(b.source, dst);
+    else copyFileSync(b.source, dst);
     pushed.push(b.name);
   }
   return pushed;
@@ -160,22 +177,45 @@ async function pushDir(t: Extract<SyncTarget, { kind: "dir" }>, desired: LocalBa
 
 async function pushRsync(
   t: Extract<SyncTarget, { kind: "rsync" }>,
-  desired: LocalBackup[],
+  desired: PendingUpload[],
+  encrypt: EncryptFn | null,
+  stageDir: string,
 ): Promise<string[]> {
   if (!desired.length) return [];
   const before = new Set((await listRsync(t.dest)).map((e) => e.name));
   // 只传这 keep 份，不传整个目录；-a 不加 -z：tar.gz 已压缩，再压一遍纯浪费 CPU
-  await run("rsync", ["-a", ...desired.map((b) => b.file), t.dest]);
+  const files: string[] = [];
+  for (const b of desired) {
+    if (before.has(b.name)) continue;
+    if (encrypt) {
+      const staged = path.join(stageDir, b.name);
+      await encrypt(b.source, staged);
+      files.push(staged);
+    } else {
+      files.push(b.source);
+    }
+  }
+  if (files.length) await run("rsync", ["-a", ...files, t.dest]);
   const after = await listRsync(t.dest);
   return after.filter((e) => !before.has(e.name)).map((e) => e.name);
 }
 
-async function pushR2(t: Extract<SyncTarget, { kind: "r2" }>, desired: LocalBackup[]): Promise<string[]> {
+async function pushR2(
+  t: Extract<SyncTarget, { kind: "r2" }>,
+  desired: PendingUpload[],
+  encrypt: EncryptFn | null,
+  stageDir: string,
+): Promise<string[]> {
   if (!desired.length) return [];
   const before = new Set((await listR2(t)).map((e) => e.name));
   for (const b of desired) {
     if (before.has(b.name)) continue;
-    const args = ["s3", "cp", b.file, `s3://${t.bucket}/${t.prefix}/${b.name}`, "--endpoint-url", t.endpoint];
+    let localFile = b.source;
+    if (encrypt) {
+      localFile = path.join(stageDir, b.name);
+      await encrypt(b.source, localFile);
+    }
+    const args = ["s3", "cp", localFile, `s3://${t.bucket}/${t.prefix}/${b.name}`, "--endpoint-url", t.endpoint];
     if (t.profile) args.push("--profile", t.profile);
     await run("aws", args);
   }
@@ -223,7 +263,7 @@ export function localBackups(dataDir: string): LocalBackup[] {
   const dir = path.join(dataDir, "backups");
   if (!statSync(dir, { throwIfNoEntry: false })) return [];
   return readdirSync(dir)
-    .filter((n) => BACKUP_NAME.test(n))
+    .filter((n) => PLAIN_NAME.test(n))
     .map((n) => {
       const file = path.join(dir, n);
       return { name: n, file, bytes: statSync(file).size };
@@ -235,9 +275,10 @@ export function localBackups(dataDir: string): LocalBackup[] {
 export async function syncBackups(
   dataDir: string,
   target: SyncTarget,
-  opts: { keep?: number } = {},
+  opts: { keep?: number; encrypt?: EncryptFn | null } = {},
 ): Promise<SyncResult> {
   const keep = opts.keep ?? keepFromEnv();
+  const encrypt = opts.encrypt ?? null;
   const local = localBackups(dataDir);
   const label = describeTarget(target);
 
@@ -248,21 +289,32 @@ export async function syncBackups(
     };
   }
 
-  const desired = local.slice(0, keep);
+  const desired: PendingUpload[] = local.slice(0, keep).map((b) => ({
+    source: b.file,
+    name: encrypt ? `${b.name}.enc` : b.name,
+  }));
   const keepNames = new Set(desired.map((b) => b.name));
+
+  // rsync / r2 得有一个本地文件才能推：密文先落到暂存目录，推完即删
+  const stageDir = path.join(dataDir, "backups", ".enc");
+  if (encrypt && target.kind !== "dir") mkdirSync(stageDir, { recursive: true });
 
   let pushed: string[] = [];
   let pruned: string[] = [];
 
-  if (target.kind === "dir") {
-    pushed = await pushDir(target, desired);
-    pruned = await pruneDir(target, keepNames);
-  } else if (target.kind === "rsync") {
-    pushed = await pushRsync(target, desired);
-    pruned = await pruneRsync(target, keepNames);
-  } else {
-    pushed = await pushR2(target, desired);
-    pruned = await pruneR2(target, keepNames);
+  try {
+    if (target.kind === "dir") {
+      pushed = await pushDir(target, desired, encrypt);
+      pruned = await pruneDir(target, keepNames);
+    } else if (target.kind === "rsync") {
+      pushed = await pushRsync(target, desired, encrypt, stageDir);
+      pruned = await pruneRsync(target, keepNames);
+    } else {
+      pushed = await pushR2(target, desired, encrypt, stageDir);
+      pruned = await pruneR2(target, keepNames);
+    }
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true });
   }
 
   const remote = await listRemote(target);
@@ -272,6 +324,9 @@ export async function syncBackups(
     ? `已推送 ${pushed.length} 份快照到 ${label}，现共 ${remote.length} 份（${mb}MB）`
     : `目标端已是最新，${label} 上共 ${remote.length} 份快照（${mb}MB）`;
   if (pruned.length) message += `，清理旧快照 ${pruned.length} 份`;
+  message += encrypt
+    ? "（站外那份是加密信封，需要口令才能还原）"
+    : "（⚠️ 未配置 BACKUP_PASSFILE，站外快照是明文）";
 
   return { ok: true, target: label, pushed, pruned, remote, message };
 }

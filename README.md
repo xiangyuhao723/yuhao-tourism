@@ -62,6 +62,22 @@ SYNC_KEEP=10   # 目标端保留最近几份，默认 10
 
 目标端就是"最近 N 份快照"的镜像：只补传缺的，多出来的旧快照自动清掉；本地快照永远不会被同步动作删掉。
 
+### 站外快照加密（建议开着）
+
+快照里是全部原图和每张照片的精确 GPS —— 明文放在别人的硬盘或对象存储上，等于把行程公开。配一个口令文件，推到机器之外的那份就变成加密信封（`.enc`），没有口令还原不出来：
+
+```bash
+npm run passkey -- --into ~/Documents/yuhao-backup-passphrase   # 生成口令文件（权限 600）
+# 然后在 .env.local 里加：
+# BACKUP_PASSFILE=/Users/你的用户名/Documents/yuhao-backup-passphrase
+```
+
+- 本地那份快照仍是明文（还原快、不依赖口令），只有**推出去的那份**加密；本地明文 + 站外密文，两边都保住。
+- 口令只从文件读，不接受命令行参数或环境变量里的明文（那些会被 `ps` 和 shell 历史看到）。
+- 密码管理器里再存一份 —— 口令文件丢了，已加密的快照就永久解不开。
+- 没配 `BACKUP_PASSFILE` 也能同步，但结果里会明确警告"站外是明文"。
+- 格式：`"YHBE1\n"(6) | salt(16) | iv(12) | 密文 | tag(16)`，密钥由口令经 scrypt 派生，密文用 AES-256-GCM —— 口令错或文件被改过一个字节，解密直接报错而不是解出一堆垃圾。
+
 挂定时任务（每天凌晨 3 点备份 + 推送）：
 
 ```bash
@@ -74,6 +90,9 @@ SYNC_KEEP=10   # 目标端保留最近几份，默认 10
 npm run sync                                  # 先把副本拉回来 / 或从 U 盘拷一份
 node scripts/backup.mjs verify /path/to/backup-xxx.tar.gz      # 只核对
 node scripts/backup.mjs restore /path/to/backup-xxx.tar.gz --into data/runtime
+
+# 站外那份是加密信封（.enc）时，加 --passfile（或设 BACKUP_PASSFILE），命令不变：
+node scripts/backup.mjs restore /path/to/backup-xxx.tar.gz.enc --into data/runtime --passfile ~/Documents/yuhao-backup-passphrase
 ```
 
 > R2 那条路目前只跑通了代码路径，没有你的真实密钥，所以没做过端到端验证；`npm run sync:check` 会先检查 `aws` 客户端和配置齐不齐。`dir` 和 `rsync` 两种已经实测通过（含从异地副本还原的完整演练）。

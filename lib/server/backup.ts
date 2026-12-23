@@ -1,12 +1,20 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
+import type { ScryptOptions } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 import {
+  appendFileSync,
+  closeSync,
   cpSync,
+  createReadStream,
+  createWriteStream,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -17,6 +25,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const run = promisify(execFile);
+/** scrypt 有多个重载，promisify 推不出签名，这里显式写死我们要的那一个 */
+const deriveKey = promisify(scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+  options: ScryptOptions,
+) => Promise<Buffer>;
 
 /**
  * 备份：把数据库 + 媒体目录打成一个自描述的 tar.gz 快照。
@@ -55,6 +70,104 @@ function backupsDir(dataDir: string): string {
 
 function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+/* ---------- 信封加密：快照要离开这台机器之前，先裹一层 ---------- */
+
+/**
+ * 信封格式（自描述，尾部带认证标签）：
+ *   "YHBE1\n"(6) | salt(16) | iv(12) | 密文… | tag(16)
+ *
+ * 密钥由口令经 scrypt 派生；AES-256-GCM 自带完整性校验——口令不对或密文被改过一个字节，
+ * 解密会直接报错，而不是"解出一堆垃圾还当成功"。
+ * 本地快照保持明文（还原快、不依赖口令），只有推到机器之外的那份才加密。
+ */
+const ENVELOPE_MAGIC = Buffer.from("YHBE1\n");
+const SALT_LEN = 16;
+const IV_LEN = 12;
+const TAG_LEN = 16;
+const HEADER_LEN = ENVELOPE_MAGIC.length + SALT_LEN + IV_LEN;
+/** N=2^15 让暴力猜口令很贵（单次约 0.3 秒）；maxmem 要放开，Node 默认 32MB 不够 */
+const SCRYPT_OPTIONS: ScryptOptions = { N: 32768, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+
+export const ENC_SUFFIX = ".enc";
+
+export function isEncryptedFile(file: string): boolean {
+  return file.endsWith(ENC_SUFFIX);
+}
+
+/**
+ * 口令只从文件读（BACKUP_PASSFILE），不接受命令行参数或环境变量里的明文口令——
+ * 那两种都会被 ps 和 shell 历史看到。
+ */
+export function passphraseFromEnv(env: NodeJS.ProcessEnv = process.env): string | null {
+  const file = env.BACKUP_PASSFILE?.trim();
+  if (!file) return null;
+  let raw: string;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch {
+    throw new Error(`读不到口令文件：${file}`);
+  }
+  const pass = raw.split(/\r?\n/)[0].trim();
+  if (pass.length < 12) throw new Error(`口令太短（${pass.length} 字符），至少 12 个：${file}`);
+  if (process.platform !== "win32") {
+    const mode = statSync(file).mode & 0o777;
+    if (mode & 0o077) {
+      throw new Error(
+        `口令文件权限太宽（${mode.toString(8)}），同机其它用户能读：${file}\n  请执行：chmod 600 ${file}`,
+      );
+    }
+  }
+  return pass;
+}
+
+async function keyFromPassphrase(pass: string, salt: Buffer): Promise<Buffer> {
+  return deriveKey(pass, salt, 32, SCRYPT_OPTIONS);
+}
+
+/** 明文文件 → 信封文件（流式，几十 GB 的视频也不会撑爆内存） */
+export async function encryptFile(src: string, dst: string, passphrase: string): Promise<void> {
+  const salt = randomBytes(SALT_LEN);
+  const iv = randomBytes(IV_LEN);
+  const key = await keyFromPassphrase(passphrase, salt);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_LEN });
+  // 头部先落盘：magic + salt + iv；密文追加在后面
+  writeFileSync(dst, Buffer.concat([ENVELOPE_MAGIC, salt, iv]));
+  await pipeline(createReadStream(src), cipher, createWriteStream(dst, { flags: "a" }));
+  // GCM 的认证标签在数据流结束后才产生，追加在文件尾
+  appendFileSync(dst, cipher.getAuthTag());
+}
+
+/** 信封文件 → 明文文件；口令错或文件被改过都会抛错 */
+export async function decryptFile(src: string, dst: string, passphrase: string): Promise<void> {
+  const size = statSync(src).size;
+  if (size < HEADER_LEN + TAG_LEN) throw new Error(`文件太短，不像信封格式：${src}`);
+  const fd = openSync(src, "r");
+  const head = Buffer.alloc(HEADER_LEN);
+  readSync(fd, head, 0, HEADER_LEN, 0);
+  const tail = Buffer.alloc(TAG_LEN);
+  readSync(fd, tail, 0, TAG_LEN, size - TAG_LEN);
+  closeSync(fd);
+  if (!head.subarray(0, ENVELOPE_MAGIC.length).equals(ENVELOPE_MAGIC)) {
+    throw new Error(`不是信封文件（magic 不对）：${src}`);
+  }
+  const salt = head.subarray(ENVELOPE_MAGIC.length, ENVELOPE_MAGIC.length + SALT_LEN);
+  const iv = head.subarray(ENVELOPE_MAGIC.length + SALT_LEN);
+  const key = await keyFromPassphrase(passphrase, salt);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_LEN });
+  decipher.setAuthTag(tail);
+  try {
+    // 跳过头部，读到标签前一个字节为止
+    await pipeline(
+      createReadStream(src, { start: HEADER_LEN, end: size - TAG_LEN - 1 }),
+      decipher,
+      createWriteStream(dst),
+    );
+  } catch (err) {
+    rmSync(dst, { force: true });
+    throw new Error(`解密失败：口令不对，或文件被改动过（${(err as Error).message}）`);
+  }
 }
 
 /** 递归列出相对目录下所有文件 */
@@ -184,11 +297,20 @@ export interface RestoreResult {
 export async function restoreBackup(
   archive: string,
   targetDir: string,
-  opts: { verifyOnly?: boolean } = {},
+  opts: { verifyOnly?: boolean; passphrase?: string | null } = {},
 ): Promise<RestoreResult> {
   const work = mkdtempSync(path.join(os.tmpdir(), "yh-restore-"));
   try {
-    await run("tar", ["-xzf", archive, "-C", work]);
+    // 加密快照（.enc）先就地解密再解包，明文快照走原路径
+    let tarPath = archive;
+    if (isEncryptedFile(archive)) {
+      if (!opts.passphrase) {
+        throw new Error("这是加密快照，需要口令：设置 BACKUP_PASSFILE 或用 --passfile <文件> 指定");
+      }
+      tarPath = path.join(work, "snapshot.tar.gz");
+      await decryptFile(archive, tarPath, opts.passphrase);
+    }
+    await run("tar", ["-xzf", tarPath, "-C", work]);
     const snapDb = path.join(work, "app.db");
     const stagedMedia = path.join(work, "media");
     const manifest = JSON.parse(readFileSync(path.join(work, "manifest.json"), "utf8")) as BackupManifest;

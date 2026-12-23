@@ -9,8 +9,16 @@ import { existsSync } from "node:fs";
 import {
   createBackup,
   listBackups,
+  passphraseFromEnv,
   restoreBackup,
 } from "../lib/server/backup.ts";
+
+// 项目根目录下的 .env.local 里可能放着 BACKUP_PASSFILE，CLI 也要读
+try {
+  process.loadEnvFile(path.join(process.cwd(), ".env.local"));
+} catch {
+  // 没有 .env.local 就算了，全走环境变量
+}
 
 const DATA_DIR = process.env.DATA_DIR ?? path.join(process.cwd(), "data", "runtime");
 
@@ -35,7 +43,20 @@ function parseArgs(args, valueFlags) {
   return { opts, positional };
 }
 
-const { opts, positional } = parseArgs(rest, ["into", "reason"]);
+const { opts, positional } = parseArgs(rest, ["into", "reason", "passfile"]);
+
+// --passfile 可以临时指定口令文件，不写进 .env.local 也行
+if (opts.passfile) process.env.BACKUP_PASSFILE = path.resolve(opts.passfile);
+
+/** 解密快照要口令；没配也不报错，等到真要解密时再提示 */
+function readPassphrase() {
+  try {
+    return passphraseFromEnv(process.env);
+  } catch (err) {
+    console.error(`✗ ${err.message}`);
+    process.exit(1);
+  }
+}
 
 function resolveArchive(name) {
   if (!name) {
@@ -66,19 +87,24 @@ if (cmd === "create") {
   }
 } else if (cmd === "verify") {
   const file = resolveArchive(positional[0]);
-  const res = await restoreBackup(file, "", { verifyOnly: true });
+  const res = await restoreBackup(file, "", {
+    verifyOnly: true,
+    passphrase: file.endsWith(".enc") ? readPassphrase() : null,
+  });
   console.log(`${res.ok ? "✓ 完整" : "✗ 有问题"} — ${res.message}`);
   if (!res.ok) process.exit(1);
 } else if (cmd === "restore") {
   const file = resolveArchive(positional[0]);
   const into = opts.into;
   if (!into) throw new Error("restore 需要 --into <目录>");
-  const res = await restoreBackup(file, path.resolve(into));
+  const res = await restoreBackup(file, path.resolve(into), {
+    passphrase: file.endsWith(".enc") ? readPassphrase() : null,
+  });
   console.log(`${res.ok ? "✓" : "✗"} ${res.message}`);
   if (!res.ok) process.exit(1);
 } else {
   console.log(
-    "用法：\n  create [--reason=..]\n  list\n  verify [备份名]      （默认最新）\n  restore <备份名|路径> --into <目录>",
+    "用法：\n  create [--reason=..]\n  list\n  verify [备份名]      （默认最新）\n  restore <备份名|路径> --into <目录>\n  加密快照额外加 --passfile <口令文件>（或设 BACKUP_PASSFILE）",
   );
   if (cmd) process.exit(1);
 }
