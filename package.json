@@ -13,6 +13,7 @@
     "passkey": "node scripts/passkey.mjs",
     "test:envelope": "node scripts/test-envelope.mjs",
     "test:session": "node scripts/test-session-secret.mjs",
+    "test:delete": "node scripts/test-delete.mjs",
     "backup:auto": "node scripts/sync.mjs auto",
     "backup:predeploy": "node scripts/backup.mjs create --reason=pre-deploy && node scripts/sync.mjs push",
     "sync": "node scripts/sync.mjs push",

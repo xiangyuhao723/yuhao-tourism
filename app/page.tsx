@@ -60,7 +60,7 @@ export default function Home() {
 
       <div className="topbar">
         <div className="brand">
-          <span className="brand-name">御好旅行</span>
+          <span className="brand-name">David's Tourism</span>
           <span className="brand-sub">地图上的照片</span>
         </div>
         <div className="topbar-actions">

@@ -1,4 +1,6 @@
-import { getDb, now } from "../db";
+import { existsSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
+import path from "node:path";
+import { getDb, MEDIA_DIR, now } from "../db";
 import type { Media } from "../types";
 
 export interface MediaRow {
@@ -127,6 +129,97 @@ export function fileVariant(mediaId: string, variant: string): MediaFileRow | un
   return getDb()
     .prepare("SELECT * FROM media_files WHERE media_id = ? AND variant = ?")
     .get(mediaId, variant) as MediaFileRow | undefined;
+}
+
+export interface DeleteResult {
+  id: string;
+  locationId: string | null;
+  removedFiles: number;
+  filesBytes: number;
+  cancelledJobs: number;
+  locationEmptied: boolean;
+}
+
+/**
+ * 彻底删除一个媒体：数据库行 + 磁盘上的原图与派生文件，并重算所属位置的计数与封面。
+ *
+ * 约定（与 docs/05 D8「原图永久保留」不冲突的前提是"删之前先备份"）：
+ *  - 调用方（DELETE 接口）负责先打一份快照，这里只负责删干净；
+ *  - 只删 media_files 里记录过、且解析后仍在 MEDIA_DIR 内的路径，绝不拼出目录之外；
+ *  - 目录空了才删目录，里面还有别的东西就留着；
+ *  - 位置被删空时保留位置行（万一日后重拍同一处），只是它不再出现在地图上；
+ *  - 还在排队的处理任务一并取消，免得删完又被跑一遍。
+ */
+export function deleteMedia(id: string): DeleteResult | null {
+  const db = getDb();
+  const media = db.prepare("SELECT * FROM media WHERE id = ?").get(id) as MediaRow | undefined;
+  if (!media) return null;
+  const files = db.prepare("SELECT * FROM media_files WHERE media_id = ?").all(id) as unknown as MediaFileRow[];
+
+  const cancelled = db
+    .prepare("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE status = 'pending' AND payload LIKE ?")
+    .run(now(), `%"mediaId":"${id}"%`);
+
+  const root = path.resolve(MEDIA_DIR);
+  const dirs = new Set<string>();
+  let removedFiles = 0;
+  let filesBytes = 0;
+  for (const f of files) {
+    const abs = path.resolve(root, f.path);
+    if (!abs.startsWith(root + path.sep)) continue;
+    dirs.add(path.dirname(abs));
+    try {
+      filesBytes += statSync(abs).size;
+      rmSync(abs, { force: true });
+      removedFiles++;
+    } catch {
+      // 文件本来就不在（重复删除/半途失败）不算错
+    }
+  }
+  for (const dir of dirs) {
+    try {
+      if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
+    } catch {
+      // 删不掉就算了，不影响数据一致性
+    }
+  }
+
+  db.prepare("DELETE FROM media_files WHERE media_id = ?").run(id);
+  db.prepare("DELETE FROM media WHERE id = ?").run(id);
+
+  let locationEmptied = false;
+  if (media.location_id) {
+    const left = (db
+      .prepare("SELECT COUNT(*) AS c FROM media WHERE location_id = ?")
+      .get(media.location_id) as { c: number }).c;
+    const cover = db
+      .prepare(
+        `SELECT m.id FROM media m
+           JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('thumb','poster','large')
+          WHERE m.location_id = ? AND m.visibility != 'private' AND m.status IN ('ready','pending')
+          ORDER BY (m.kind = 'video') ASC,
+                   CASE mf.variant WHEN 'thumb' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END ASC,
+                   m.sort_order ASC, m.created_at ASC
+          LIMIT 1`,
+      )
+      .get(media.location_id) as { id: string } | undefined;
+    db.prepare("UPDATE locations SET media_count = ?, cover_media_id = ?, updated_at = ? WHERE id = ?").run(
+      left,
+      cover?.id ?? null,
+      now(),
+      media.location_id,
+    );
+    locationEmptied = left === 0;
+  }
+
+  return {
+    id,
+    locationId: media.location_id ?? null,
+    removedFiles,
+    filesBytes,
+    cancelledJobs: Number(cancelled.changes),
+    locationEmptied,
+  };
 }
 
 /** 给前端用的媒体对象，附带可用的预览图路径 */

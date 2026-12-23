@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { DATA_DIR } from "@/lib/db";
 import { isAdmin } from "@/lib/server/auth";
-import { getMedia, updateMedia } from "@/lib/server/media";
+import { createBackup, listBackups } from "@/lib/server/backup";
+import { deleteMedia, getMedia, updateMedia } from "@/lib/server/media";
 import { reassignLocation } from "@/lib/server/locations";
 
 /** 改单个媒体的元数据；给了坐标就重新归位 */
@@ -41,4 +43,52 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   return NextResponse.json({ ok: true, locationId });
+}
+
+/** 距上次快照不超过这个时间就复用，别连删十张就打十份快照 */
+const REUSE_BACKUP_WITHIN_MS = 10 * 60 * 1000;
+
+/**
+ * 删除一个媒体：先确保有一份能回滚的快照，再删数据库行与磁盘文件。
+ * 删掉的原始文件在下一次快照里就不存在了，所以"删前自动备份"是这条接口的安全网。
+ */
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "未登录" }, { status: 401 });
+  }
+  const { id } = await ctx.params;
+  const media = getMedia(id);
+  if (!media) return NextResponse.json({ error: "媒体不存在" }, { status: 404 });
+
+  let backup = "";
+  try {
+    const newest = listBackups(DATA_DIR)[0];
+    const fresh =
+      newest && Date.now() - new Date(newest.createdAt).getTime() < REUSE_BACKUP_WITHIN_MS ? newest : null;
+    if (fresh) {
+      backup = fresh.name;
+    } else {
+      const info = await createBackup(DATA_DIR, "pre-delete");
+      backup = info.name;
+    }
+  } catch (err) {
+    // 备份没成就不能删：宁可拒绝操作，也不要留下无法回滚的删除
+    return NextResponse.json(
+      { error: `删除已取消：先打快照失败了（${(err as Error).message}）` },
+      { status: 500 },
+    );
+  }
+
+  const result = deleteMedia(id);
+  if (!result) return NextResponse.json({ error: "删除失败：记录已不存在" }, { status: 404 });
+
+  return NextResponse.json({
+    ok: true,
+    backup,
+    removedFiles: result.removedFiles,
+    freedBytes: result.filesBytes,
+    cancelledJobs: result.cancelledJobs,
+    locationEmptied: result.locationEmptied,
+    message: `已删除（清理 ${result.removedFiles} 个文件），回滚快照：${backup}`,
+  });
 }

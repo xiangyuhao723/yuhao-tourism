@@ -56,6 +56,8 @@ export default function AdminPage() {
   const [batch, setBatch] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const [applyAll, setApplyAll] = useState(true);
   const [numeric, setNumeric] = useState({ lat: "", lng: "" });
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadBackups = useCallback(async () => {
@@ -226,6 +228,23 @@ export default function AdminPage() {
     void load();
   }
 
+  /** 两段式删除：第一次点只进"待确认"，五秒内再点才真删（服务端删前会自动打快照） */
+  async function removeMedia(id: string) {
+    if (confirmDelete !== id) {
+      setConfirmDelete(id);
+      setMessage("再点一次「确认删除」才会真删；原始文件会一起删掉，删前服务端自动打一份快照");
+      window.setTimeout(() => setConfirmDelete((cur) => (cur === id ? null : cur)), 5000);
+      return;
+    }
+    setDeleteBusy(id);
+    const res = await fetch(`/api/media/${id}`, { method: "DELETE" });
+    const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+    setMessage(res.ok ? body.message ?? "已删除" : body.error ?? "删除失败");
+    setConfirmDelete(null);
+    setDeleteBusy(null);
+    if (res.ok) void load();
+  }
+
   async function makeBackup() {
     setBackupBusy(true);
     setMessage("正在打包快照…");
@@ -270,7 +289,7 @@ export default function AdminPage() {
     return (
       <main className="admin">
         <form className="admin-login" onSubmit={login}>
-          <h1>御好旅行 · 后台</h1>
+          <h1>David's Tourism · 后台</h1>
           <p className="muted">只有你能进来。</p>
           <input
             type="password"
@@ -293,7 +312,7 @@ export default function AdminPage() {
   return (
     <main className="admin">
       <header className="admin-head">
-        <h1>御好旅行 · 后台</h1>
+        <h1>David's Tourism · 后台</h1>
         <div className="admin-stats">
           {data && (
             <>
@@ -504,6 +523,18 @@ export default function AdminPage() {
                 }
               >
                 {m.visibility === "private" ? "私密" : "公开"}
+              </button>
+              <button
+                className={`del-btn${confirmDelete === m.id ? " is-armed" : ""}`}
+                onClick={() => void removeMedia(m.id)}
+                disabled={deleteBusy === m.id}
+                title={
+                  confirmDelete === m.id
+                    ? "再点一次就真删：原图与派生图一起删除，删前服务端自动打一份快照"
+                    : "删除这个作品（原图与派生图一起删，删前自动打快照）"
+                }
+              >
+                {deleteBusy === m.id ? "删除中…" : confirmDelete === m.id ? "确认删除?" : "删除"}
               </button>
             </li>
           ))}

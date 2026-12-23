@@ -821,6 +821,35 @@ a {
   color: var(--accent-soft);
 }
 
+/* 删除：平时低调，进入"待确认"态才醒目，避免误点 */
+.del-btn {
+  flex: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.del-btn:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text);
+}
+
+.del-btn.is-armed {
+  border-color: rgba(255, 106, 92, 0.6);
+  background: rgba(255, 106, 92, 0.14);
+  color: #ff9a8c;
+}
+
+.del-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .admin-thumb img {
   width: 72px;
   height: 48px;
