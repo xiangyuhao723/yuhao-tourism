@@ -1,0 +1,272 @@
+[
+  {
+    "id": "loc_北京_故宫",
+    "name": "北京·故宫",
+    "country": "中国",
+    "lat": 39.9163,
+    "lng": 116.3972,
+    "mediaCount": 14,
+    "coverMediaId": "m000"
+  },
+  {
+    "id": "loc_北京_颐和园",
+    "name": "北京·颐和园",
+    "country": "中国",
+    "lat": 39.9999,
+    "lng": 116.2755,
+    "mediaCount": 6,
+    "coverMediaId": "m014"
+  },
+  {
+    "id": "loc_上海_外滩",
+    "name": "上海·外滩",
+    "country": "中国",
+    "lat": 31.2397,
+    "lng": 121.4903,
+    "mediaCount": 11,
+    "coverMediaId": "m020"
+  },
+  {
+    "id": "loc_上海_豫园",
+    "name": "上海·豫园",
+    "country": "中国",
+    "lat": 31.227,
+    "lng": 121.492,
+    "mediaCount": 3,
+    "coverMediaId": "m031"
+  },
+  {
+    "id": "loc_杭州_西湖",
+    "name": "杭州·西湖",
+    "country": "中国",
+    "lat": 30.2489,
+    "lng": 120.1394,
+    "mediaCount": 9,
+    "coverMediaId": "m034"
+  },
+  {
+    "id": "loc_苏州_拙政园",
+    "name": "苏州·拙政园",
+    "country": "中国",
+    "lat": 31.3243,
+    "lng": 120.6297,
+    "mediaCount": 4,
+    "coverMediaId": "m043"
+  },
+  {
+    "id": "loc_西安_兵马俑",
+    "name": "西安·兵马俑",
+    "country": "中国",
+    "lat": 34.3841,
+    "lng": 109.2785,
+    "mediaCount": 7,
+    "coverMediaId": "m047"
+  },
+  {
+    "id": "loc_成都_宽窄巷子",
+    "name": "成都·宽窄巷子",
+    "country": "中国",
+    "lat": 30.669,
+    "lng": 104.057,
+    "mediaCount": 5,
+    "coverMediaId": "m054"
+  },
+  {
+    "id": "loc_重庆_洪崖洞",
+    "name": "重庆·洪崖洞",
+    "country": "中国",
+    "lat": 29.562,
+    "lng": 106.58,
+    "mediaCount": 8,
+    "coverMediaId": "m059"
+  },
+  {
+    "id": "loc_厦门_鼓浪屿",
+    "name": "厦门·鼓浪屿",
+    "country": "中国",
+    "lat": 24.4466,
+    "lng": 118.067,
+    "mediaCount": 12,
+    "coverMediaId": "m067"
+  },
+  {
+    "id": "loc_泉州_西街",
+    "name": "泉州·西街",
+    "country": "中国",
+    "lat": 24.913,
+    "lng": 118.585,
+    "mediaCount": 2,
+    "coverMediaId": "m079"
+  },
+  {
+    "id": "loc_青岛_栈桥",
+    "name": "青岛·栈桥",
+    "country": "中国",
+    "lat": 36.0611,
+    "lng": 120.3111,
+    "mediaCount": 4,
+    "coverMediaId": "m081"
+  },
+  {
+    "id": "loc_桂林_阳朔西街",
+    "name": "桂林·阳朔西街",
+    "country": "中国",
+    "lat": 24.7784,
+    "lng": 110.4966,
+    "mediaCount": 6,
+    "coverMediaId": "m085"
+  },
+  {
+    "id": "loc_丽江_古城",
+    "name": "丽江·古城",
+    "country": "中国",
+    "lat": 26.8721,
+    "lng": 100.2299,
+    "mediaCount": 5,
+    "coverMediaId": "m091"
+  },
+  {
+    "id": "loc_昆明_翠湖",
+    "name": "昆明·翠湖",
+    "country": "中国",
+    "lat": 24.999,
+    "lng": 102.707,
+    "mediaCount": 1,
+    "coverMediaId": "m096"
+  },
+  {
+    "id": "loc_三亚_亚龙湾",
+    "name": "三亚·亚龙湾",
+    "country": "中国",
+    "lat": 18.217,
+    "lng": 109.639,
+    "mediaCount": 7,
+    "coverMediaId": "m097"
+  },
+  {
+    "id": "loc_哈尔滨_中央大街",
+    "name": "哈尔滨·中央大街",
+    "country": "中国",
+    "lat": 45.775,
+    "lng": 126.617,
+    "mediaCount": 3,
+    "coverMediaId": "m104"
+  },
+  {
+    "id": "loc_黄山_光明顶",
+    "name": "黄山·光明顶",
+    "country": "中国",
+    "lat": 30.132,
+    "lng": 118.1667,
+    "mediaCount": 8,
+    "coverMediaId": "m107"
+  },
+  {
+    "id": "loc_拉萨_布达拉宫",
+    "name": "拉萨·布达拉宫",
+    "country": "中国",
+    "lat": 29.6579,
+    "lng": 91.117,
+    "mediaCount": 6,
+    "coverMediaId": "m115"
+  },
+  {
+    "id": "loc_喀纳斯_观鱼台",
+    "name": "喀纳斯·观鱼台",
+    "country": "中国",
+    "lat": 48.7,
+    "lng": 87.03,
+    "mediaCount": 5,
+    "coverMediaId": "m121"
+  },
+  {
+    "id": "loc_呼伦贝尔_额尔古纳",
+    "name": "呼伦贝尔·额尔古纳",
+    "country": "中国",
+    "lat": 50.24,
+    "lng": 120.18,
+    "mediaCount": 2,
+    "coverMediaId": "m126"
+  },
+  {
+    "id": "loc_敦煌_莫高窟",
+    "name": "敦煌·莫高窟",
+    "country": "中国",
+    "lat": 40.0428,
+    "lng": 94.809,
+    "mediaCount": 4,
+    "coverMediaId": "m128"
+  },
+  {
+    "id": "loc_成都_都江堰",
+    "name": "成都·都江堰",
+    "country": "中国",
+    "lat": 31.0035,
+    "lng": 103.606,
+    "mediaCount": 3,
+    "coverMediaId": "m132"
+  },
+  {
+    "id": "loc_南京_夫子庙",
+    "name": "南京·夫子庙",
+    "country": "中国",
+    "lat": 32.021,
+    "lng": 118.786,
+    "mediaCount": 4,
+    "coverMediaId": "m135"
+  },
+  {
+    "id": "loc_长沙_岳麓山",
+    "name": "长沙·岳麓山",
+    "country": "中国",
+    "lat": 28.183,
+    "lng": 112.932,
+    "mediaCount": 2,
+    "coverMediaId": "m139"
+  },
+  {
+    "id": "loc_北京_长城",
+    "name": "北京·长城",
+    "country": "中国",
+    "lat": 40.4319,
+    "lng": 116.5704,
+    "mediaCount": 6,
+    "coverMediaId": "m141"
+  },
+  {
+    "id": "loc_天津_五大道",
+    "name": "天津·五大道",
+    "country": "中国",
+    "lat": 39.108,
+    "lng": 117.19,
+    "mediaCount": 1,
+    "coverMediaId": "m147"
+  },
+  {
+    "id": "loc_东京_浅草寺",
+    "name": "东京·浅草寺",
+    "country": "日本",
+    "lat": 35.7148,
+    "lng": 139.7967,
+    "mediaCount": 5,
+    "coverMediaId": "m148"
+  },
+  {
+    "id": "loc_京都_伏见稻荷",
+    "name": "京都·伏见稻荷",
+    "country": "日本",
+    "lat": 34.9671,
+    "lng": 135.7727,
+    "mediaCount": 7,
+    "coverMediaId": "m153"
+  },
+  {
+    "id": "loc_巴黎_埃菲尔铁塔",
+    "name": "巴黎·埃菲尔铁塔",
+    "country": "法国",
+    "lat": 48.8584,
+    "lng": 2.2945,
+    "mediaCount": 3,
+    "coverMediaId": "m160"
+  }
+]

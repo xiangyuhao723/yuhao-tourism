@@ -1,0 +1,169 @@
+# 御好旅行 · 旅行媒体地图网站
+
+> 一个以世界地图为首页的私人旅行相册（照片 + 视频）。拍过的地方会"点亮"，放大可看该地内容，点击进入叠图查看器。
+
+## 一句话定义
+
+地图是索引，照片是内容。每张媒体由 GPS 坐标"钉"在地图上（照片来自 EXIF，视频来自 MP4 元数据），访客通过缩放地图来发现、去往、浏览你走过的任何地方。
+
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| 需求文档 | 完成（[docs/](docs/)，5 份） |
+| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线 |
+| 后端数据链路 | **已打通** —— 上传落盘 → 元数据解析 → 派生文件 → 位置归属 → 地图渲染；SQLite + 任务队列 + 口令后台 + 手动补位置 + **上传时批量标位置**（地图点选 / 搜地名 / 输入坐标，可选只标这批第一个；手动坐标不被 EXIF 覆盖） |
+| 视频管线 | **已打通** —— ffprobe 读 ISO-6709 坐标与拍摄时间、ffmpeg 抽封面帧、转 720p H.264（faststart）、文件接口支持 Range 供拖进度条、查看器内嵌播放器 |
+| 备份与恢复 | **已打通** —— `VACUUM INTO` 一致性快照 + tar.gz 打包（库+媒体+manifest），能从快照完整还原并做完整性校验（行数 + 抽样字节哈希）；CLI 与后台按钮都有；已在本地跑过真实还原演练 |
+| 异地同步 | **已打通** —— 把快照推到机器之外（移动硬盘/NAS 目录、rsync/SSH 到另一台机器、Cloudflare R2），目标端保留最近 N 份并自动清旧；后台有"立即同步"按钮，也可挂定时任务 |
+| 地理编码（高德） | **已打通** —— 地名搜索走高德 `place/text`，位置命名走 `place/around`，结果全部从 GCJ-02 转成 WGS84 后入库并缓存；转换算法逐点对照高德官方接口，误差 0.02–2.2 米 |
+| 未做 | 大文件分片上传、封面缩略图图钉、1080p 可选档 |
+
+## 启动
+
+```bash
+npm install
+cp .env.local.example .env.local   # 改 ADMIN_PASSWORD，并按需配 SYNC_*
+npm run seed                       # 可选：把 mock 演示数据灌进库（正式用之前记得 node scripts/clean-mock.mjs 清掉）
+npm run glyphs                     # 一次性：下载地图字形切片到 public/font/（新克隆仓库后跑一次）
+npm run dev                        # 端口见终端输出；后台在 /admin
+npm run backup                     # 手动建一份快照到 data/runtime/backups/
+npm run backup:list                # 列出快照；单份校验见 scripts/backup.mjs
+npm run sync:check                 # 看异地同步的目标配置对不对
+npm run sync                       # 把已有快照推到异地
+npm run backup:auto                # 先建快照再推送（挂定时任务用这个）
+```
+
+视频管线依赖系统的 `ffmpeg` / `ffprobe`（`brew install ffmpeg`）；未安装时照片链路不受影响，视频任务会失败并保留原文件，装好后从后台重试即可。
+
+数据落在 `data/runtime/`（`app.db` + `media/`），对应 [docs/04](docs/04-技术选型与部署.md) 的持久化卷 `/data`，已在 .gitignore 里。
+
+## 异地同步怎么配
+
+快照放在本机是不够的——机器坏了快照也跟着没了。把 `SYNC_*` 写进 `.env.local`（或服务器的环境变量），三选一：
+
+```bash
+# 1) 移动硬盘 / NAS 挂载点 / 外接盘
+SYNC_TARGET=dir
+SYNC_DIR=/Volumes/Backup/yuhao
+
+# 2) 另一台机器（走 SSH，密钥配在 ~/.ssh 里）
+SYNC_TARGET=rsync
+SYNC_RSYNC_DEST=user@192.168.1.10:/data/yuhao-backups
+
+# 3) Cloudflare R2（用官方 aws 客户端，不自己实现签名）
+SYNC_TARGET=r2
+SYNC_R2_BUCKET=yuhao-photos
+SYNC_R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+SYNC_R2_PREFIX=backups
+
+SYNC_KEEP=10   # 目标端保留最近几份，默认 10
+```
+
+目标端就是"最近 N 份快照"的镜像：只补传缺的，多出来的旧快照自动清掉；本地快照永远不会被同步动作删掉。
+
+挂定时任务（每天凌晨 3 点备份 + 推送）：
+
+```bash
+0 3 * * * cd /path/to/yuhao_tourism && /usr/local/bin/npm run backup:auto >> data/runtime/sync.log 2>&1
+```
+
+出事了怎么用异地副本还原（不需要本机还有备份）：
+
+```bash
+npm run sync                                  # 先把副本拉回来 / 或从 U 盘拷一份
+node scripts/backup.mjs verify /path/to/backup-xxx.tar.gz      # 只核对
+node scripts/backup.mjs restore /path/to/backup-xxx.tar.gz --into data/runtime
+```
+
+> R2 那条路目前只跑通了代码路径，没有你的真实密钥，所以没做过端到端验证；`npm run sync:check` 会先检查 `aws` 客户端和配置齐不齐。`dir` 和 `rsync` 两种已经实测通过（含从异地副本还原的完整演练）。
+
+## 地理编码（高德）怎么配
+
+在 `.env.local`（或本机开发用的 `.env.development.local`）里放一行：
+
+```bash
+AMAP_KEY=你的高德Web服务key
+```
+
+要点：
+
+- key 类型要选 **Web 服务**（不是 JS API），个人认证配额 5000 次/天
+- key 只在服务端用。前端调 `/api/geocode?q=…` 和 `/api/geocode/reverse?lat=…&lng=…`，由 API route 转发，浏览器永远看不到 key（`.env.*.local` 已在 .gitignore 里）
+- 高德返回 **GCJ-02**，照片 EXIF 和底图是 **WGS84**，境内差 300–600 米。所有入口一律转成 WGS84 再入库，否则同一景点会被聚合成两个位置
+- 查询结果进 `geocode_cache` 表（含查不到的负结果），同一个景点只花一次配额
+- 境外照片不问高德（它对国外返回当地语种名，实测给过俄语），直接退到内置地名表
+
+改完环境变量要重启 dev server（Next 会热更新 `.env`，但已缓存的模块不一定）。跑一遍回归测试确认：
+
+```bash
+node scripts/test-coords.mjs   # 转换算法对照高德官方接口
+node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
+```
+
+## 现在能看什么
+
+- **地图首页** —— 深色底图 + 发光光点。缩得越远，一个光点代表的地方越多、越亮越大；放大到城市级别（z6），光点散成一枚枚带数字的图钉。底图叠了 OSM 矢量瓦片：z4 省界 → z7 市界 → z9.5 区县界 → 水系/路网 → z12.5 路名 → z13.5 建筑，可放大到 z16，标注中文优先；瓦片取不到时自动退回只有世界轮廓的老底图
+- **牌堆** —— 点一个位置，只有 1 个作品直接全屏；有多个则叠成一摞，点最上面那张展开
+- **全屏查看器** —— 左右滑动/方向键切换，底部缩略图条跳转，视频显示时长角标
+- **地点搜索** —— 输入地名，地图飞过去。候选来自高德（国内景点/地标/店铺基本都能搜到）+ 你自己拍过的位置（排最前）。命中你拍过的地方会直接打开那叠照片
+- **时间线** —— 按年月排列的瀑布流，点任意一张进入该位置的查看器
+- **后台 `/admin`** —— 口令登录；拖拽上传，上传区下方可给**这一批**先定位置（自动读取 / 地图点选 / 搜地名 / 输入坐标，四选一，可只标第一个）；"缺少位置"列表逐张补；处理进度与失败重试
+- **备份与恢复** —— 后台"备份与恢复"区点一下即打快照，可逐份"校验"（只读核对，不动现有数据）；也可 `npm run backup` / `scripts/backup.mjs restore --into <目录>` 还原
+- **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配
+
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| [01 产品需求](docs/01-产品需求.md) | 目标、功能分级、非目标、验收标准 |
+| [02 地图首页交互规格](docs/02-地图首页交互规格.md) | 底图、光点聚合、缩放级别表、叠图查看器手势 |
+| [03 数据模型](docs/03-数据模型.md) | 表结构、字段、索引、迁移策略、EXIF 与视频元数据提取 |
+| [04 技术选型与部署](docs/04-技术选型与部署.md) | 技术栈、目录结构、部署拓扑、备份与"数据不丢"机制 |
+| [05 待确认问题](docs/05-待确认问题.md) | 尚未拍板的问题 + 建议默认值 |
+
+## 工具
+
+| 脚本 | 用途 |
+|---|---|
+| [scripts/check-exif.py](scripts/check-exif.py) | 扫描一个目录，统计有多少文件带 GPS、只有时间、元数据被剥光。零依赖，不用装 exiftool。导入照片前先跑一遍。 |
+| [scripts/gen-mock.mjs](scripts/gen-mock.mjs) | 生成前端版本用的 mock 位置与媒体数据 |
+| [scripts/backup.mjs](scripts/backup.mjs) | 快照的建 / 列 / 校验 / 还原（`node scripts/backup.mjs restore <备份名或路径> --into <目录>`） |
+| [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送 |
+| [scripts/clean-mock.mjs](scripts/clean-mock.mjs) | 清掉 mock 占位数据（按 `data/mock/*.json` 里的确切 id 删，不碰真上传的）；`--dry` 先看会删什么 |
+| [scripts/test-coords.mjs](scripts/test-coords.mjs) | 拿高德官方坐标转换接口当基准，逐点校验本地 GCJ-02 ↔ WGS84 实现 |
+| [scripts/test-amap.mjs](scripts/test-amap.mjs) | 高德接入的回归测试：接口通不通、坐标转没转、命名干不干净、缓存命中率（需 dev server 在跑） |
+| [scripts/make-gps-jpeg.cjs](scripts/make-gps-jpeg.cjs) | 造一张带 GPS 的测试 JPEG（不用装 exiftool）。libvips 的 GPS 要写成"度 分"字符串，如 `GPSLatitude: "35 32.985"` |
+
+```bash
+python3 scripts/check-exif.py ~/Downloads/某次旅行
+```
+
+输出形如：
+
+```
+  有 GPS 坐标 :   312   ← 能上图
+  仅时间无坐标 :    88   ← 需手动补位置
+  无 EXIF     :    24   ← 元数据已被剥离
+```
+
+## 与需求文档的差异
+
+诚实记录当前实现与 [docs/](docs/) 规格的出入：
+
+| 规格 | 当前实现 | 补齐路径 |
+|---|---|---|
+| 图钉显示该位置的封面缩略图 | **已实现**：z6 起圆点换成 36px 圆形封面 + 数量角标 + 悬停标签（`/api/map-data` 带 `coverPath`，照片优先、没有照片用视频封面帧） | 若以后位置数上百，考虑改用 MapLibre `addImage` 画进 canvas 以减少 DOM 节点 |
+| 地名搜索走高德 `place/text` | **已实现**：`/api/geocode` 服务端代理，返回候选前已从 GCJ-02 转成 WGS84；内置地名表退为兜底（境外主要靠它） | 需要高德 key（写进环境变量）。注意 key 别进前端代码 |
+| 视频上传 / 转码 / 播放 | **已实现**（见上"视频管线"）；缺 1080p 可选档与分片上传 | docs/05 Q12 分片方案；需要时补一档转码 |
+| 大文件分片上传 | 未做，单文件限 60MB | docs/05 Q12 的方案 |
+| 备份与恢复 | **已实现**（见上"备份与恢复"） | — |
+| 异地同步 | **已实现**：dir / rsync / R2 三种目标，保留最近 N 份并清旧；R2 走官方 aws 客户端 | R2 那条路缺真实密钥，还没端到端验证过；拿到 key 后 `npm run sync:check` 先看配置 |
+| 底图只用 Natural Earth 轮廓（docs 已更新） | **已实现**：叠 OpenStreetMap 矢量瓦片精细层（`tiles.openfreemap.org`，无 key），区划/水系/路网/建筑/中文地名，最大缩放 z12 → z16；字形自托管（`npm run glyphs`） | 上线时把瓦片改成与站点同域反代 + 缓存：EasyPrivacy 拦截列表里有 `||tiles.openfreemap.org/planet`，装了广告拦截的访客看不到精细层（只退化、不白屏）；改地址只需换 `lib/mapstyle.ts` 的 `OSM_TILES` |
+| 库内旧数据 | mock 占位数据（163 条假媒体 / 30 个假位置）已用 `scripts/clean-mock.mjs` 清掉，库里只剩真上传的作品 | 想再看演示数据可以 `npm run seed` 重新灌（会覆盖不了已有 id），但别在真数据齐了以后灌 |
+
+## 核心原则
+
+1. **数据优先于代码。** 照片与数据库只增不删，更新网站绝不重建数据目录。详见 04 号文档的持久化与备份章节。
+2. **地图是唯一入口。** 首页即全站，不需要"先去相册列表翻找"的中间步骤。
+3. **动效服务于直觉。** 聚合亮起、牌堆展开这些动画是为了让人看懂"这里有什么"，不是为了炫技。

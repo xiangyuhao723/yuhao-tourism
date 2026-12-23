@@ -1,0 +1,116 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import PhotoStack from "@/components/PhotoStack";
+import PhotoViewer from "@/components/PhotoViewer";
+import SearchBox from "@/components/SearchBox";
+import { useSiteData } from "@/lib/store";
+import type { Location, Media, SearchHit } from "@/lib/types";
+import type { JumpTarget } from "@/components/MapCanvas";
+
+const MapCanvas = dynamic(() => import("@/components/MapCanvas"), { ssr: false });
+
+export default function Home() {
+  const { locations, byLocation } = useSiteData();
+  const [stack, setStack] = useState<{ loc: Location; media: Media[] } | null>(null);
+  const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
+  const [jump, setJump] = useState<JumpTarget | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const openLocation = useCallback(
+    (loc: Location) => {
+      const list = byLocation.get(loc.id) ?? [];
+      if (list.length === 0) {
+        setToast("这里还没有照片");
+        return;
+      }
+      if (list.length === 1) {
+        setViewer({ media: list, index: 0 });
+        return;
+      }
+      setStack({ loc, media: list });
+    },
+    [byLocation],
+  );
+
+  const onPick = useCallback(
+    (hit: SearchHit) => {
+      setJump({ lat: hit.lat, lng: hit.lng, zoom: hit.locationId ? 9 : 11, nonce: Date.now() });
+      if (hit.locationId) {
+        const loc = locations.find((l) => l.id === hit.locationId);
+        if (loc) openLocation(loc);
+        return;
+      }
+      setToast(`${hit.label} · 这里还没有你的照片`);
+    },
+    [locations, openLocation],
+  );
+
+  return (
+    <main className="home">
+      <MapCanvas locations={locations} onSelectLocation={openLocation} jump={jump} />
+
+      <div className="topbar">
+        <div className="brand">
+          <span className="brand-name">御好旅行</span>
+          <span className="brand-sub">地图上的照片</span>
+        </div>
+        <div className="topbar-actions">
+          <button
+            className="ghost-btn"
+            onClick={() => setJump({ lat: 34, lng: 104, zoom: 1.6, nonce: Date.now() })}
+          >
+            回到全球
+          </button>
+          <Link className="ghost-btn" href="/timeline">
+            时间线
+          </Link>
+          <Link className="ghost-btn" href="/admin">
+            后台
+          </Link>
+        </div>
+      </div>
+
+      <SearchBox locations={locations} onPick={onPick} />
+
+      <div className="map-legend">
+        <div>
+          <span className="legend-dot" />
+          光点越亮越大 = 那里拍得越多
+        </div>
+        <div>放大到城市级别，光点会散成一枚枚图钉</div>
+      </div>
+
+      {toast && <div className="toast">{toast}</div>}
+
+      {stack && (
+        <PhotoStack
+          media={stack.media}
+          name={stack.loc.name}
+          onOpen={(index) => {
+            setViewer({ media: stack.media, index });
+            setStack(null);
+          }}
+          onClose={() => setStack(null)}
+        />
+      )}
+
+      {viewer && (
+        <PhotoViewer
+          media={viewer.media}
+          index={viewer.index}
+          onIndexChange={(index) => setViewer((v) => (v ? { ...v, index } : v))}
+          onClose={() => setViewer(null)}
+        />
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,559 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import LocationPicker from "@/components/admin/LocationPicker";
+import PlaceSearch from "@/components/admin/PlaceSearch";
+import { formatDate } from "@/lib/data";
+
+interface AdminMedia {
+  id: string;
+  kind: string;
+  title: string;
+  caption: string;
+  lat: number;
+  lng: number;
+  takenAt: string;
+  duration: number | null;
+  hue: number;
+  thumbPath: string | null;
+  status: string;
+  locationId: string;
+}
+
+interface StatusResponse {
+  jobs: { pending: number; running: number; failed: number; done: number };
+  media: AdminMedia[];
+  locations: { id: string; name: string; lat: number; lng: number; mediaCount: number }[];
+  missingLocation: number;
+}
+
+interface Backup {
+  name: string;
+  bytes: number;
+  createdAt: string;
+  reason: string;
+  counts: { media: number; locations: number; files: number };
+}
+
+export default function AdminPage() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [data, setData] = useState<StatusResponse | null>(null);
+  const [message, setMessage] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [backups, setBackups] = useState<Backup[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<Record<string, string>>({});
+  const [syncTarget, setSyncTarget] = useState<string | null>(null);
+  const [syncKeep, setSyncKeep] = useState(10);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
+  const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
+  const [locMode, setLocMode] = useState<"auto" | "map" | "search" | "numeric">("auto");
+  const [batch, setBatch] = useState<{ lat: number; lng: number; name?: string } | null>(null);
+  const [applyAll, setApplyAll] = useState(true);
+  const [numeric, setNumeric] = useState({ lat: "", lng: "" });
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const loadBackups = useCallback(async () => {
+    const res = await fetch("/api/admin/backup", { cache: "no-store" });
+    if (res.ok) setBackups((await res.json()).backups ?? []);
+  }, []);
+
+  const loadSync = useCallback(async () => {
+    const res = await fetch("/api/admin/sync", { cache: "no-store" });
+    if (!res.ok) return;
+    const body = await res.json();
+    if (body.configured) {
+      setSyncTarget(body.target);
+      setSyncKeep(body.keep);
+    } else {
+      setSyncTarget(null);
+    }
+  }, []);
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/admin/status", { cache: "no-store" });
+    if (res.status === 401) {
+      setAuthed(false);
+      return;
+    }
+    if (res.ok) setData(await res.json());
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/admin/session")
+      .then((r) => r.json())
+      .then((d) => setAuthed(d.authed));
+  }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    void load();
+    void loadBackups();
+    void loadSync();
+    const t = window.setInterval(load, 2500);
+    return () => window.clearInterval(t);
+  }, [authed, load, loadBackups, loadSync]);
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (res.ok) {
+      setAuthed(true);
+      setLoginError("");
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setLoginError(err.error ?? "登录失败");
+    }
+  }
+
+  /** 面板里选好的位置随这批文件一起提交；没勾"应用到全部"就只标第一张 */
+  async function upload(files: FileList | File[] | null) {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
+    const manual = locMode !== "auto" ? batch : null;
+
+    const groups: { items: File[]; loc: typeof manual }[] = [];
+    if (manual && applyAll) groups.push({ items: list, loc: manual });
+    else if (manual) groups.push({ items: [list[0]], loc: manual }, { items: list.slice(1), loc: null });
+    else groups.push({ items: list, loc: null });
+
+    setMessage("上传中…");
+    let accepted = 0;
+    let rejected = 0;
+    for (const g of groups) {
+      if (!g.items.length) continue;
+      const fd = new FormData();
+      for (const f of g.items) fd.append("files", f);
+      if (g.loc) {
+        fd.append("lat", String(g.loc.lat));
+        fd.append("lng", String(g.loc.lng));
+        if (g.loc.name) fd.append("placeName", g.loc.name);
+      }
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const body = await res.json();
+      if (!res.ok) {
+        setMessage(body.error ?? "上传失败");
+        return;
+      }
+      accepted += body.accepted?.length ?? 0;
+      rejected += body.rejected?.length ?? 0;
+    }
+    const tail = rejected ? `，${rejected} 个被拒` : "";
+    setMessage(
+      manual
+        ? `已接收 ${accepted} 个，其中 ${manual.name || "手动坐标"} 标了 ${
+            applyAll ? accepted : Math.min(1, accepted)
+          } 个${tail}`
+        : `已接收 ${accepted} 个，正在解析 EXIF${tail}`,
+    );
+    void load();
+  }
+
+  function applyNumeric() {
+    // 空字符串 Number("") === 0，会被当成赤道与本初子午线的交点，必须显式拒绝
+    if (numeric.lat.trim() === "" || numeric.lng.trim() === "") {
+      setMessage("纬度和经度都要填");
+      return;
+    }
+    const lat = Number(numeric.lat);
+    const lng = Number(numeric.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setMessage("坐标得是数字");
+      return;
+    }
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      setMessage("纬度范围 ±90，经度范围 ±180");
+      return;
+    }
+    setBatch({ lat, lng });
+  }
+
+  async function saveLocation(id: string, lat: number, lng: number, name?: string) {
+    const res = await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat, lng, placeName: name }),
+    });
+    setPicking(null);
+    if (res.ok) {
+      setMessage("位置已保存");
+      void load();
+      if (name) {
+        setPlaceNames((r) => ({ ...r, [id]: name }));
+      } else {
+        // 问一下这地方叫什么（高德逆地理编码）
+        fetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { hit?: { name?: string } } | null) => {
+            if (d?.hit?.name) setPlaceNames((r) => ({ ...r, [id]: d.hit!.name! }));
+          })
+          .catch(() => {});
+      }
+    } else {
+      setMessage("保存失败");
+    }
+  }
+
+  async function saveTitle(id: string, title: string) {
+    await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    void load();
+  }
+
+  async function makeBackup() {
+    setBackupBusy(true);
+    setMessage("正在打包快照…");
+    const res = await fetch("/api/admin/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "admin" }),
+    });
+    const body = await res.json();
+    setBackupBusy(false);
+    if (res.ok) {
+      setMessage(`已备份 ${body.backup.name}（${(body.backup.bytes / 1024 / 1024).toFixed(1)}MB）`);
+      void loadBackups();
+    } else {
+      setMessage(body.error ?? "备份失败");
+    }
+  }
+
+  async function verifyBackup(name: string) {
+    setVerifyResult((r) => ({ ...r, [name]: "校验中…" }));
+    const res = await fetch(`/api/admin/backup/${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "verify" }),
+    });
+    const body = await res.json();
+    setVerifyResult((r) => ({ ...r, [name]: body.ok ? `✓ ${body.message}` : `✗ ${body.message}` }));
+  }
+
+  async function runSync() {
+    setSyncBusy(true);
+    setSyncMessage("同步中…");
+    const res = await fetch("/api/admin/sync", { method: "POST" });
+    const body = await res.json();
+    setSyncBusy(false);
+    setSyncMessage(body.ok ? `✓ ${body.message}` : `✗ ${body.error ?? "同步失败"}`);
+  }
+
+  if (authed === null) return <main className="admin">加载中…</main>;
+
+  if (!authed) {
+    return (
+      <main className="admin">
+        <form className="admin-login" onSubmit={login}>
+          <h1>御好旅行 · 后台</h1>
+          <p className="muted">只有你能进来。</p>
+          <input
+            type="password"
+            value={password}
+            placeholder="口令"
+            onChange={(e) => setPassword(e.target.value)}
+            autoFocus
+          />
+          <button type="submit" className="solid-btn">
+            进入
+          </button>
+          {loginError && <div className="admin-error">{loginError}</div>}
+        </form>
+      </main>
+    );
+  }
+
+  const missing = data?.media.filter((m) => m.status === "ready" && !m.locationId) ?? [];
+
+  return (
+    <main className="admin">
+      <header className="admin-head">
+        <h1>御好旅行 · 后台</h1>
+        <div className="admin-stats">
+          {data && (
+            <>
+              <span>队列 {data.jobs.pending + data.jobs.running} 待处理</span>
+              <span>完成 {data.jobs.done}</span>
+              {data.jobs.failed > 0 && <span className="bad">失败 {data.jobs.failed}</span>}
+              <span>缺位置 {data.missingLocation}</span>
+            </>
+          )}
+        </div>
+      </header>
+
+      <section
+        className={`dropzone ${dragging ? "is-dragging" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          void upload(e.dataTransfer.files);
+        }}
+        onClick={() => fileRef.current?.click()}
+      >
+        <p>把照片拖到这里，或点击选择</p>
+        <p className="muted">原文件会先落盘，再解析 EXIF 坐标与拍摄时间</p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => void upload(e.target.files)}
+        />
+      </section>
+
+      {message && <div className="admin-message">{message}</div>}
+
+      <section className="admin-section loc-block">
+        <h2>这批的位置</h2>
+        <div className="loc-modes">
+          {(
+            [
+              ["auto", "自动读取"],
+              ["map", "地图点选"],
+              ["search", "搜地名"],
+              ["numeric", "输入坐标"],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              className={`loc-mode ${locMode === mode ? "is-on" : ""}`}
+              onClick={() => setLocMode(mode)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {locMode === "auto" && (
+          <p className="muted">
+            用照片/视频自带的 GPS 坐标；读不到的会进下面的"缺少位置"列表，事后再补。
+          </p>
+        )}
+
+        {locMode === "map" && (
+          <div className="loc-body">
+            <LocationPicker onPick={(lat, lng) => setBatch({ lat, lng })} />
+            <p className="muted">在地图上点一下，落图钉处即为这批的坐标。</p>
+          </div>
+        )}
+
+        {locMode === "search" && (
+          <div className="loc-body">
+            <PlaceSearch onPick={(lat, lng, name) => setBatch({ lat, lng, name })} />
+          </div>
+        )}
+
+        {locMode === "numeric" && (
+          <div className="loc-body loc-numeric">
+            <input
+              className="loc-num"
+              inputMode="decimal"
+              placeholder="纬度，如 24.444695"
+              value={numeric.lat}
+              onChange={(e) => setNumeric((n) => ({ ...n, lat: e.target.value }))}
+            />
+            <input
+              className="loc-num"
+              inputMode="decimal"
+              placeholder="经度，如 118.067020"
+              value={numeric.lng}
+              onChange={(e) => setNumeric((n) => ({ ...n, lng: e.target.value }))}
+            />
+            <button className="ghost-btn" onClick={() => void applyNumeric()}>
+              确定
+            </button>
+            <p className="muted">保留 6 位小数（约 0.1 米精度）；纬度 ±90，经度 ±180。</p>
+          </div>
+        )}
+
+        {batch && (
+          <div className="loc-chip">
+            <span>
+              将标为 <b>{batch.name || "手动坐标"}</b>
+              <span className="muted">
+                {" "}
+                {batch.lat.toFixed(6)}, {batch.lng.toFixed(6)}
+              </span>
+            </span>
+            <label className="loc-apply">
+              <input
+                type="checkbox"
+                checked={applyAll}
+                onChange={(e) => setApplyAll(e.target.checked)}
+              />
+              应用到本批全部文件
+            </label>
+            <button className="ghost-btn" onClick={() => setBatch(null)}>
+              清除
+            </button>
+          </div>
+        )}
+      </section>
+
+      {missing.length > 0 && (
+        <section className="admin-section">
+          <h2>缺少位置（{missing.length}）</h2>
+          <p className="muted">这些照片没有 GPS，或 GPS 是空的。点"补位置"在地图上点一下。</p>
+          <ul className="admin-list">
+            {missing.map((m) => (
+              <li key={m.id}>
+                <span className="admin-thumb">
+                  {m.thumbPath ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/api/file/${m.thumbPath}`} alt="" />
+                  ) : (
+                    <span className="admin-thumb-empty" />
+                  )}
+                </span>
+                <span className="admin-meta">
+                  <b>{m.title || m.id.slice(0, 8)}</b>
+                  <span className="muted">{formatDate(m.takenAt)}</span>
+                  {placeNames[m.id] && <span className="muted"> · {placeNames[m.id]}</span>}
+                </span>
+                {picking === m.id ? (
+                  <span className="picker-wrap">
+                    <LocationPicker onPick={(lat, lng) => void saveLocation(m.id, lat, lng)} />
+                    <PlaceSearch
+                      onPick={(lat, lng, name) => void saveLocation(m.id, lat, lng, name)}
+                    />
+                    <button className="ghost-btn" onClick={() => setPicking(null)}>
+                      取消
+                    </button>
+                  </span>
+                ) : (
+                  <button className="ghost-btn" onClick={() => setPicking(m.id)}>
+                    补位置
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="admin-section">
+        <h2>全部媒体（{data?.media.length ?? 0}）</h2>
+        <ul className="admin-list">
+          {(data?.media ?? []).map((m) => (
+            <li key={m.id}>
+              <span className="admin-thumb">
+                {m.thumbPath ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={`/api/file/${m.thumbPath}`} alt="" />
+                ) : (
+                  <span className="admin-thumb-empty" />
+                )}
+              </span>
+              <span className="admin-meta">
+                <input
+                  className="admin-title-input"
+                  defaultValue={m.title}
+                  onBlur={(e) => e.target.value !== m.title && void saveTitle(m.id, e.target.value)}
+                  placeholder="标题"
+                />
+                <span className="muted">
+                  {m.status === "ready" ? (
+                    m.locationId ? (
+                      <>已定位 · {m.lat.toFixed(4)}, {m.lng.toFixed(4)}</>
+                    ) : (
+                      <>已解析 · <b className="bad">缺坐标</b></>
+                    )
+                  ) : (
+                    <>{m.status === "failed" ? "处理失败" : "处理中"}</>
+                  )}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="admin-section">
+        <h2>位置（{data?.locations.length ?? 0}）</h2>
+        <ul className="admin-locations">
+          {(data?.locations ?? []).map((l) => (
+            <li key={l.id}>
+              {l.name} <span className="muted">{l.mediaCount} 个作品</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="admin-section">
+        <h2>备份与恢复</h2>
+        <p className="muted">
+          把数据库和媒体打成一份快照。每次部署更新前先备一份；快照能完整还原，点"校验"只核对不落盘。
+        </p>
+        <div className="backup-actions">
+          <button className="solid-btn" onClick={() => void makeBackup()} disabled={backupBusy}>
+            {backupBusy ? "打包中…" : "立即备份"}
+          </button>
+          <span className="muted">快照存于 data/runtime/backups/，推到机器之外见下一节</span>
+        </div>
+        {backups.length > 0 && (
+          <ul className="admin-list backup-list">
+            {backups.map((b) => (
+              <li key={b.name}>
+                <span className="admin-meta">
+                  <b className="backup-name">{b.name}</b>
+                  <span className="muted">
+                    {(b.bytes / 1024 / 1024).toFixed(1)}MB · {b.createdAt.slice(0, 16).replace("T", " ")} ·{" "}
+                    {b.reason} · 媒体 {b.counts.media}
+                  </span>
+                  {verifyResult[b.name] && (
+                    <span className={`verify-result ${verifyResult[b.name].startsWith("✓") ? "ok" : "bad"}`}>
+                      {verifyResult[b.name]}
+                    </span>
+                  )}
+                </span>
+                <button className="ghost-btn" onClick={() => void verifyBackup(b.name)}>
+                  校验
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="admin-section">
+        <h2>异地同步</h2>
+        <p className="muted">
+          把快照推到这台机器之外（移动硬盘、NAS、另一台服务器或 R2），本机坏了也有副本能还原。
+        </p>
+        {syncTarget ? (
+          <div className="backup-actions">
+            <button id="sync-now" className="solid-btn" onClick={() => void runSync()} disabled={syncBusy}>
+              {syncBusy ? "同步中…" : "立即同步"}
+            </button>
+            <span className="muted">
+              目标：{syncTarget} · 保留最近 {syncKeep} 份
+            </span>
+          </div>
+        ) : (
+          <p className="muted">
+            未配置。在 .env.local 里设 <code>SYNC_TARGET=dir</code> 和 <code>SYNC_DIR=…</code>（或 rsync / R2），详见 README。
+          </p>
+        )}
+        {syncMessage && (
+          <div className={`verify-result ${syncMessage.startsWith("✓") ? "ok" : "bad"}`}>{syncMessage}</div>
+        )}
+      </section>
+    </main>
+  );
+}
