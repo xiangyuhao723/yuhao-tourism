@@ -151,12 +151,18 @@ a {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* 允许被顶栏里那排按钮挤窄（配合 .brand-name 的省略号） */
+  min-width: 0;
 }
 
 .brand-name {
   font-size: 17px;
   font-weight: 600;
   letter-spacing: 0.08em;
+  /* 窄屏挤的时候宁可省略号，也不要折成两行把下面的搜索框顶掉 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-sub {
@@ -169,6 +175,8 @@ a {
   display: flex;
   gap: 8px;
   align-items: center;
+  /* 按钮永远不许被挤窄到折行；宁可横向滚（见 700px 那条规则） */
+  flex: none;
 }
 
 .ghost-btn {
@@ -181,6 +189,7 @@ a {
   cursor: pointer;
   backdrop-filter: blur(8px);
   transition: border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
 }
 
 .ghost-btn:hover {
@@ -754,6 +763,15 @@ a {
 @media (max-width: 1000px) {
   .timeline-grid {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+
+/* 顶栏一行已经放不下"品牌 + 居中大搜索框 + 四个入口按钮"（实测临界约 1030px），
+   所以搜索框降到顶栏下面，免得叠在按钮上 */
+@media (max-width: 1080px) {
+  .search {
+    top: 68px;
+    width: min(420px, 66vw);
   }
 }
 
@@ -1395,12 +1413,39 @@ a {
   .timeline-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   }
+  /* 手机宽度：顶栏拆成两行（品牌一行、入口按钮一行），
+     按钮不许折行也不许被裁，实在放不下就横向滚 */
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .topbar-actions {
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+  .ghost-btn {
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
   .search {
-    top: 58px;
-    width: calc(100vw - 32px);
+    top: 84px;
+    width: calc(100vw - 28px);
   }
   .brand-sub {
     display: none;
+  }
+  /* 后台窄屏：留白收窄，行内间距收紧，给中间那列文字多腾一点位置 */
+  .admin {
+    padding: 20px 14px 64px;
+  }
+  .admin-list li {
+    gap: 8px;
   }
   .picker-map {
     width: 240px;
