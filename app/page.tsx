@@ -7,6 +7,7 @@ import AlbumBrowser from "@/components/AlbumBrowser";
 import PhotoStack from "@/components/PhotoStack";
 import PhotoViewer from "@/components/PhotoViewer";
 import SearchBox from "@/components/SearchBox";
+import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { useSiteData } from "@/lib/store";
 import type { Location, Media, SearchHit } from "@/lib/types";
 import type { JumpTarget } from "@/components/MapCanvas";
@@ -14,7 +15,7 @@ import type { JumpTarget } from "@/components/MapCanvas";
 const MapCanvas = dynamic(() => import("@/components/MapCanvas"), { ssr: false });
 
 export default function Home() {
-  const { locations, media, byLocation, trips, sections } = useSiteData();
+  const { locations, media, byLocation, trips, sections, siteDefault } = useSiteData();
   const [stack, setStack] = useState<{ loc: Location; media: Media[] } | null>(null);
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
   const [albumsOpen, setAlbumsOpen] = useState(false);
@@ -81,6 +82,7 @@ export default function Home() {
           <Link className="ghost-btn" href="/admin">
             后台
           </Link>
+          <ThemeSwitcher siteDefault={siteDefault ?? undefined} />
         </div>
       </div>
 

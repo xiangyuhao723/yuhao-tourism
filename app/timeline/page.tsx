@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import PhotoViewer from "@/components/PhotoViewer";
+import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { MediaImage } from "@/components/MediaImage";
 import { formatDate } from "@/lib/data";
 import { useSiteData } from "@/lib/store";
 import type { Media } from "@/lib/types";
 
 export default function TimelinePage() {
-  const { media, locations } = useSiteData();
+  const { media, locations, siteDefault } = useSiteData();
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
 
   const nameOf = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations]);
@@ -46,6 +47,7 @@ export default function TimelinePage() {
           <Link className="ghost-btn" href="/admin">
             后台
           </Link>
+          <ThemeSwitcher siteDefault={siteDefault ?? undefined} />
         </div>
       </div>
 

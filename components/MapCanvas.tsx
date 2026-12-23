@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
-import { BASE_STYLE, DETAIL_LAYERS, OSM_SOURCE } from "@/lib/mapstyle";
+import { baseStyle, detailLayers, OSM_SOURCE, paletteFor } from "@/lib/mapstyle";
+import { readTheme, THEME_EVENT } from "@/lib/themes";
 import type { Location } from "@/lib/types";
 
 export interface JumpTarget {
@@ -14,6 +15,35 @@ export interface JumpTarget {
 
 /** 聚合散开、换成封面图钉的缩放级别（docs/02 §3.3） */
 const PIN_ZOOM = 6;
+
+/**
+ * 光点/图钉那几个颜色从 CSS 令牌读（globals.css 开头的 --map-accent 那批）。
+ * 底图本身是整套样式（lib/mapstyle 的 palette），换主题时整套换掉。
+ */
+function mapColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (token: string, fallback: string) => cs.getPropertyValue(token).trim() || fallback;
+  return {
+    glow: v("--map-accent", "#ffb45c"),
+    core: v("--map-accent-soft", "#ffdfa8"),
+    ink: v("--map-ink", "#1a1206"),
+    text: v("--map-text", "#e8eef7"),
+  };
+}
+
+/** 主题换了就把这些图层的颜色刷一遍（图层还没建的话跳过，style.load 里会重建） */
+function syncMapColors(map: MlMap) {
+  const c = mapColors();
+  const set = (layer: string, prop: string, value: string) => {
+    if (map.getLayer(layer)) map.setPaintProperty(layer, prop, value);
+  };
+  set("cluster-glow", "circle-color", c.glow);
+  set("cluster-core", "circle-color", c.core);
+  set("cluster-count", "text-color", c.ink);
+  set("point", "circle-color", c.core);
+  set("point", "circle-stroke-color", c.ink);
+  set("point-count", "text-color", c.text);
+}
 
 function pointsGeoJSON(locations: Location[]) {
   return {
@@ -119,7 +149,7 @@ export default function MapCanvas({
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: BASE_STYLE,
+      style: baseStyle(paletteFor(readTheme())),
       center: [104, 34],
       zoom: 1.6,
       minZoom: 0.6,
@@ -131,7 +161,25 @@ export default function MapCanvas({
     });
     mapRef.current = map;
 
-    map.on("load", () => {
+    // 低 zoom 用 110m 省流量，高 zoom 用 50m 出细节
+    const setDetail = () => {
+      // 换主题时样式会重载，这一瞬图层可能还没建好
+      if (!map.getLayer("c110-fill")) return;
+      const detailed = map.getZoom() >= 4;
+      map.setLayoutProperty("c110-fill", "visibility", detailed ? "none" : "visible");
+      map.setLayoutProperty("c110-line", "visibility", detailed ? "none" : "visible");
+      map.setLayoutProperty("c50-fill", "visibility", detailed ? "visible" : "none");
+      map.setLayoutProperty("c50-line", "visibility", detailed ? "visible" : "none");
+    };
+
+    /**
+     * 铺图层。换主题时整套底图样式会被换掉（setStyle），style.load 会再触发一次，
+     * 这里重建：世界轮廓 → OSM 精细层 → 光点聚合层，顺序不能变。
+     */
+    const buildLayers = () => {
+      const p = paletteFor(readTheme());
+      const c = mapColors();
+
       map.addSource("countries-110", {
         type: "geojson",
         data: "/map/ne_110m_admin_0_countries.geojson",
@@ -142,31 +190,21 @@ export default function MapCanvas({
       });
 
       const countryLayers = (id: string, source: string) => {
-        map.addLayer({ id: `${id}-fill`, type: "fill", source, paint: { "fill-color": "#16202c" } });
+        map.addLayer({ id: `${id}-fill`, type: "fill", source, paint: { "fill-color": p.land } });
         map.addLayer({
           id: `${id}-line`,
           type: "line",
           source,
-          paint: { "line-color": "#2c4055", "line-width": 0.6 },
+          paint: { "line-color": p.landLine, "line-width": 0.6 },
         });
       };
       countryLayers("c110", "countries-110");
       countryLayers("c50", "countries-50");
-
-      // 低 zoom 用 110m 省流量，高 zoom 用 50m 出细节
-      const setDetail = () => {
-        const detailed = map.getZoom() >= 4;
-        map.setLayoutProperty("c110-fill", "visibility", detailed ? "none" : "visible");
-        map.setLayoutProperty("c110-line", "visibility", detailed ? "none" : "visible");
-        map.setLayoutProperty("c50-fill", "visibility", detailed ? "visible" : "none");
-        map.setLayoutProperty("c50-line", "visibility", detailed ? "visible" : "none");
-      };
       setDetail();
-      map.on("zoom", setDetail);
 
       // 精细层：OSM 矢量瓦片提供区划/水系/路网/建筑，画在我们的世界轮廓之上、照片光点之下
       map.addSource("osm", OSM_SOURCE);
-      for (const layer of DETAIL_LAYERS) map.addLayer(layer);
+      for (const layer of detailLayers(p)) map.addLayer(layer);
 
       map.addSource("points", {
         type: "geojson",
@@ -185,7 +223,7 @@ export default function MapCanvas({
         source: "points",
         filter: ["has", "point_count"],
         paint: {
-          "circle-color": "#ffb45c",
+          "circle-color": c.glow,
           "circle-radius": [
             "interpolate", ["linear"], ["get", "mediaCount"],
             1, 8, 5, 15, 15, 24, 40, 33, 90, 42,
@@ -202,7 +240,7 @@ export default function MapCanvas({
         type: "circle",
         source: "points",
         filter: ["has", "point_count"],
-        paint: { "circle-color": "#ffdfa8", "circle-radius": 4.5, "circle-opacity": 0.95 },
+        paint: { "circle-color": c.core, "circle-radius": 4.5, "circle-opacity": 0.95 },
       });
       map.addLayer({
         id: "cluster-count",
@@ -215,7 +253,7 @@ export default function MapCanvas({
           "text-size": 10,
           "text-allow-overlap": true,
         },
-        paint: { "text-color": "#0b1220" },
+        paint: { "text-color": c.ink },
       });
 
       // 散开的单点：z6 以下还是色点，z6 起由封面图钉接手
@@ -226,9 +264,9 @@ export default function MapCanvas({
         filter: ["!", ["has", "point_count"]],
         maxzoom: PIN_ZOOM,
         paint: {
-          "circle-color": "#ffdfa8",
+          "circle-color": c.core,
           "circle-radius": 5,
-          "circle-stroke-color": "#0b1220",
+          "circle-stroke-color": c.ink,
           "circle-stroke-width": 1.2,
         },
       });
@@ -245,32 +283,37 @@ export default function MapCanvas({
           "text-offset": [0, 1.6],
           "text-allow-overlap": true,
         },
-        paint: { "text-color": "#e8eef7" },
+        paint: { "text-color": c.text },
       });
 
-      map.on("click", "point", (e) => {
-        const id = e.features?.[0]?.properties?.id;
-        const loc = locationsRef.current.find((l) => l.id === id);
-        if (loc) onSelectRef.current(loc);
-      });
+    };
 
-      map.on("click", (e) => {
-        const feats = map.queryRenderedFeatures(e.point, { layers: ["cluster-glow", "cluster-core"] });
-        const f = feats[0];
-        if (!f) return;
-        const coords = (f.geometry as GeoJSON.Point).coordinates as [number, number];
-        map.easeTo({ center: coords, zoom: Math.min(map.getZoom() + 2, map.getMaxZoom()), duration: 500 });
-      });
+    // 底图样式换掉时会再触发一次 style.load，图层跟着重建
+    map.on("style.load", buildLayers);
 
-      for (const layer of ["point", "cluster-glow", "cluster-core"]) {
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
-      }
-
-      // 缩放停了再决定要不要上图钉（放大过程中不必反复建）
-      map.on("moveend", () => syncPins());
-      syncPins();
+    map.on("click", "point", (e) => {
+      const id = e.features?.[0]?.properties?.id;
+      const loc = locationsRef.current.find((l) => l.id === id);
+      if (loc) onSelectRef.current(loc);
     });
+
+    map.on("click", (e) => {
+      const feats = map.queryRenderedFeatures(e.point, { layers: ["cluster-glow", "cluster-core"] });
+      const f = feats[0];
+      if (!f) return;
+      const coords = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+      map.easeTo({ center: coords, zoom: Math.min(map.getZoom() + 2, map.getMaxZoom()), duration: 500 });
+    });
+
+    for (const layer of ["point", "cluster-glow", "cluster-core"]) {
+      map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+    }
+
+    map.on("zoom", setDetail);
+    // 缩放停了再决定要不要上图钉（放大过程中不必反复建）
+    map.on("moveend", () => syncPins());
+    syncPins();
 
     return () => {
       for (const m of pinsRef.current.values()) m.remove();
@@ -280,6 +323,22 @@ export default function MapCanvas({
       mapRef.current = null;
       sourceRef.current = null;
     };
+  }, []);
+
+  // 配色换了：整套底图换掉（style.load 会带着新配色重建图层），光点/图钉的底色也刷一遍
+  useEffect(() => {
+    const onTheme = () => {
+      const map = mapRef.current;
+      if (!map) return;
+      // setStyle 会把镜头退回样式默认的全球视角，这里先记下当前视角，换完再放回去
+      const center = map.getCenter();
+      const zoom = map.getZoom();
+      map.setStyle(baseStyle(paletteFor(readTheme())));
+      map.once("style.load", () => map.jumpTo({ center, zoom }));
+      syncMapColors(map);
+    };
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => window.removeEventListener(THEME_EVENT, onTheme);
   }, []);
 
   // 数据变了刷新地图上的点与图钉

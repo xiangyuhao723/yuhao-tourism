@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumManager from "@/components/admin/AlbumManager";
 import LocationPicker from "@/components/admin/LocationPicker";
 import PlaceSearch from "@/components/admin/PlaceSearch";
+import ThemeSettings from "@/components/admin/ThemeSettings";
 import PhotoViewer from "@/components/PhotoViewer";
 import { formatDate } from "@/lib/data";
 import type { Media, Section, Trip } from "@/lib/types";
+import type { ThemeId } from "@/lib/themes";
 import { uploadFileChunked } from "@/lib/uploader";
 
 /** 已传比例，0 字节文件不除零 */
@@ -23,6 +25,7 @@ interface StatusResponse {
   locations: { id: string; name: string; lat: number; lng: number; mediaCount: number }[];
   trips: Trip[];
   sections: Section[];
+  defaultTheme: ThemeId;
   missingLocation: number;
 }
 
@@ -773,6 +776,11 @@ export default function AdminPage() {
           ))}
         </ul>
       </section>
+
+      <ThemeSettings
+        siteDefault={data?.defaultTheme ?? "amber-night"}
+        onMessage={setMessage}
+      />
 
       <section className="admin-section">
         <h2>备份与恢复</h2>

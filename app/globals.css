@@ -1,12 +1,267 @@
-:root {
+/* ---------- 配色令牌 ----------
+ * 站点里所有颜色都从这里取，换主题只换这一批变量，规则本身不写死颜色。
+ * 分三组：
+ *   界面（bg/text/accent…）——跟着主题变；
+ *   map-*（图钉底色、光点颜色、压在底图上的字）——跟着主题变；
+ *     底图那一整套（陆、海、路网、注记）在 lib/mapstyle 的 palette 里，
+ *     换主题时整套换掉，不走 CSS 变量。
+ *   照片/视频上的字和角标——不主题化，压在图上就得是半透明黑 + 白字。
+ * rgba(var(--xxx-rgb), α) 这种写法是为了兼容老安卓 WebView，不用 color-mix()。
+ */
+:root,
+:root[data-theme="amber-night"] {
+  color-scheme: dark;
+
   --bg: #080d14;
-  --panel: rgba(11, 17, 27, 0.86);
+  --bg-rgb: 8, 13, 20;
+  --deep: #03060a; /* 查看器全屏底 */
+  --sunken: #060b12; /* 篇章面板这类整页内凹底 */
+  --raised: #10161f; /* 输入框、列表项、下拉 */
+  --raised-2: #151a22;
+  --panel: rgba(11, 17, 27, 0.86); /* 浮在地图上的面板 */
+  --scrim: rgba(4, 7, 12, 0.74); /* 牌堆遮罩 */
+  --stage: #000; /* 视频黑边 */
+
   --text: #e8eef7;
+  --text-2: #d7e0ec;
+  --text-3: #c3cfdf;
   --muted: #8797b0;
+  --muted-2: #96a6bb;
+
   --accent: #ffb45c;
+  --accent-rgb: 255, 180, 92;
   --accent-soft: #ffdfa8;
+  --accent-soft-rgb: 255, 223, 168;
+  --accent-deep: #d98f3a;
+  --accent-ink: #1a1206; /* 强调色实底上的字 */
+
   --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --tint-rgb: 255, 255, 255; /* 中性叠加：hover 底、内衬 */
+  --shadow-rgb: 0, 0, 0;
+
+  --ok: #7fdca0;
+  --bad: #ff8f6b;
+  --bad-soft: #ff9a8c;
+  --bad-rgb: 255, 106, 92;
+
+  /* 图上（底图那侧）的颜色：底图整套配色在 lib/mapstyle 的 palette 里，
+     这几条是 CSS 侧要用的：图钉底色、图钉那圈光晕（跟海同色） */
+  --map-land: #16202c;
+  --map-sea: #080d14;
+  --map-sea-rgb: 8, 13, 20;
+  --map-accent: #ffb45c;
+  --map-accent-rgb: 255, 180, 92;
+  --map-accent-soft: #ffdfa8;
+  --map-accent-soft-rgb: 255, 223, 168;
+  --map-accent-deep: #d98f3a;
+  --map-ink: #1a1206;
+  --map-text: #e8eef7;
+  /* 压在底图上的裸文字（品牌名、图例）：底图这一轮五套都是深色，所以也用浅字。
+     等底图出浅色那版，这两个跟着分主题走。 */
+  --on-map-text: #e8eef7;
+  --on-map-muted: #96a6bb;
 }
+
+/* 纸白：浅色。叠色/阴影的基底跟着翻成墨色，否则白底上 hover 是看不见的。 */
+:root[data-theme="paper"] {
+  color-scheme: light;
+
+  --bg: #f5f1e8;
+  --bg-rgb: 245, 241, 232;
+  --deep: #e7e0d2;
+  --sunken: #ece5d7;
+  --raised: #fffdf8;
+  --raised-2: #faf6ec;
+  --panel: rgba(253, 250, 243, 0.9);
+  --scrim: rgba(46, 38, 26, 0.5);
+  --stage: #17140f;
+
+  --text: #211d16;
+  --text-2: #3a342a;
+  --text-3: #4a4335;
+  --muted: #7d7364;
+  --muted-2: #6b6154;
+
+  --accent: #a8621b;
+  --accent-rgb: 168, 98, 27;
+  --accent-soft: #8a4f14;
+  --accent-soft-rgb: 138, 79, 20;
+  --accent-deep: #c98a3a;
+  --accent-ink: #fff8ec;
+
+  --line: rgba(33, 29, 22, 0.14);
+  --line-strong: rgba(33, 29, 22, 0.3);
+  --tint-rgb: 33, 29, 22;
+  --shadow-rgb: 96, 82, 60;
+
+  --ok: #2f8a5c;
+  --bad: #c0492f;
+  --bad-soft: #a63a22;
+  --bad-rgb: 192, 73, 47;
+
+  /* 纸白：底图整套换成浅色（陆浅米、海淡蓝、路浅字深），见 lib/mapstyle 的 LIGHT */
+  --map-land: #f2eee6;
+  --map-sea: #c9d8e6;
+  --map-sea-rgb: 201, 216, 230;
+  --map-accent: #d97706;
+  --map-accent-rgb: 217, 119, 6;
+  --map-accent-soft: #b45309;
+  --map-accent-soft-rgb: 180, 83, 9;
+  --map-accent-deep: #92400e;
+  --map-ink: #3f2d16;
+  --map-text: #6b6154;
+  /* 底图变浅了，压在底图上的字（品牌名、图例）跟着翻成墨色 */
+  --on-map-text: #211d16;
+  --on-map-muted: #4a4438;
+}
+
+/* 青瓷：墨绿底 + 玉色 */
+:root[data-theme="celadon"] {
+  color-scheme: dark;
+
+  --bg: #0c1512;
+  --bg-rgb: 12, 21, 18;
+  --deep: #050d0a;
+  --sunken: #08110e;
+  --raised: #101d19;
+  --raised-2: #16251f;
+  --panel: rgba(12, 26, 22, 0.86);
+  --scrim: rgba(3, 9, 7, 0.74);
+  --stage: #000;
+
+  --text: #e4f0e9;
+  --text-2: #cfe2d8;
+  --text-3: #b9d2c6;
+  --muted: #7fa093;
+  --muted-2: #8fb0a2;
+
+  --accent: #79d3ae;
+  --accent-rgb: 121, 211, 174;
+  --accent-soft: #b8ecd4;
+  --accent-soft-rgb: 184, 236, 212;
+  --accent-deep: #3f9e7c;
+  --accent-ink: #05130d;
+
+  --line: rgba(190, 240, 222, 0.12);
+  --line-strong: rgba(190, 240, 222, 0.22);
+  --tint-rgb: 214, 255, 240;
+  --shadow-rgb: 0, 8, 6;
+
+  --ok: #9ee6b8;
+  --bad: #ff9078;
+  --bad-soft: #ffb0a0;
+  --bad-rgb: 255, 122, 96;
+
+  /* 光点/图钉跟着走玉色；底图整套配色在 lib/mapstyle 的 palette 里 */
+  --map-accent: #79d3ae;
+  --map-accent-rgb: 121, 211, 174;
+  --map-accent-soft: #d6f5e6;
+  --map-accent-soft-rgb: 214, 245, 230;
+  --map-accent-deep: #3f9e7c;
+  --map-ink: #05130d;
+  --map-land: #17271f;
+  --map-sea: #0a1310;
+  --map-sea-rgb: 10, 19, 16;
+}
+
+/* 暮山：紫灰底 + 晚霞粉 */
+:root[data-theme="dusk"] {
+  color-scheme: dark;
+
+  --bg: #14101a;
+  --bg-rgb: 20, 16, 26;
+  --deep: #0a0710;
+  --sunken: #0e0a14;
+  --raised: #1c1626;
+  --raised-2: #241c30;
+  --panel: rgba(24, 18, 32, 0.86);
+  --scrim: rgba(8, 5, 12, 0.74);
+  --stage: #05030a;
+
+  --text: #eee8f5;
+  --text-2: #ddd4e8;
+  --text-3: #cbbedb;
+  --muted: #9b8fae;
+  --muted-2: #ab9fbe;
+
+  --accent: #ff8fa3;
+  --accent-rgb: 255, 143, 163;
+  --accent-soft: #ffc4cf;
+  --accent-soft-rgb: 255, 196, 207;
+  --accent-deep: #c96a80;
+  --accent-ink: #2a0d14;
+
+  --line: rgba(238, 226, 255, 0.12);
+  --line-strong: rgba(238, 226, 255, 0.22);
+  --tint-rgb: 255, 240, 255;
+  --shadow-rgb: 6, 3, 10;
+
+  /* 强调色本身是粉的，报错色往正红偏一点，别和选中态混在一起 */
+  --ok: #8fd8c0;
+  --bad: #ff6f6f;
+  --bad-soft: #ff9d9d;
+  --bad-rgb: 255, 90, 90;
+
+  --map-accent: #ff8fa3;
+  --map-accent-rgb: 255, 143, 163;
+  --map-accent-soft: #ffd6de;
+  --map-accent-soft-rgb: 255, 214, 222;
+  --map-accent-deep: #c96a80;
+  --map-ink: #2a0d14;
+  --map-land: #231b2f;
+  --map-sea: #120d19;
+  --map-sea-rgb: 18, 13, 25;
+}
+
+/* 靛蓝：夜色冷调 + 青蓝 */
+:root[data-theme="indigo"] {
+  color-scheme: dark;
+
+  --bg: #0a1020;
+  --bg-rgb: 10, 16, 32;
+  --deep: #050810;
+  --sunken: #070d1a;
+  --raised: #111a2e;
+  --raised-2: #17233b;
+  --panel: rgba(13, 21, 38, 0.86);
+  --scrim: rgba(3, 6, 14, 0.74);
+  --stage: #000;
+
+  --text: #e6edfa;
+  --text-2: #d3ddef;
+  --text-3: #bfcce3;
+  --muted: #8899b8;
+  --muted-2: #97a8c6;
+
+  --accent: #6fb6ff;
+  --accent-rgb: 111, 182, 255;
+  --accent-soft: #b9dcff;
+  --accent-soft-rgb: 185, 220, 255;
+  --accent-deep: #3d7fc4;
+  --accent-ink: #041225;
+
+  --line: rgba(214, 230, 255, 0.12);
+  --line-strong: rgba(214, 230, 255, 0.22);
+  --tint-rgb: 225, 238, 255;
+  --shadow-rgb: 0, 4, 12;
+
+  --ok: #7fdca0;
+  --bad: #ff8f6b;
+  --bad-soft: #ff9a8c;
+  --bad-rgb: 255, 106, 92;
+
+  --map-accent: #6fb6ff;
+  --map-accent-rgb: 111, 182, 255;
+  --map-accent-soft: #cfe6ff;
+  --map-accent-soft-rgb: 207, 230, 255;
+  --map-accent-deep: #3d7fc4;
+  --map-ink: #041225;
+  --map-land: #17203a;
+  --map-sea: #080e1c;
+  --map-sea-rgb: 8, 14, 28;
+}
+
 
 * {
   box-sizing: border-box;
@@ -56,12 +311,12 @@ a {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 2px solid rgba(255, 223, 168, 0.9);
+  border: 2px solid rgba(var(--map-accent-soft-rgb), 0.9);
   border-radius: 50%;
-  background: #16202c;
+  background: var(--map-land);
   cursor: pointer;
   overflow: visible;
-  box-shadow: 0 0 0 3px rgba(8, 13, 20, 0.75), 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 3px rgba(var(--map-sea-rgb), 0.75), 0 4px 12px rgba(0,0,0,0.5);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -69,7 +324,7 @@ a {
 .pin:focus-visible {
   transform: scale(1.16);
   z-index: 3;
-  box-shadow: 0 0 0 3px rgba(8, 13, 20, 0.75), 0 0 14px rgba(255, 180, 92, 0.55);
+  box-shadow: 0 0 0 3px rgba(var(--map-sea-rgb), 0.75), 0 0 14px rgba(var(--map-accent-rgb), 0.55);
   outline: none;
 }
 
@@ -79,12 +334,12 @@ a {
   height: 100%;
   border-radius: 50%;
   object-fit: cover;
-  background: #16202c;
+  background: var(--map-land);
 }
 
 /* 没有封面（图还没生成 / 加载失败）时的兜底色点 */
 .pin-dot {
-  background: radial-gradient(circle at 50% 45%, #ffdfa8, #d98f3a);
+  background: radial-gradient(circle at 50% 45%, var(--map-accent-soft), var(--map-accent-deep));
 }
 
 .pin-badge {
@@ -95,13 +350,13 @@ a {
   height: 17px;
   padding: 0 4px;
   border-radius: 999px;
-  background: #ffb45c;
-  color: #1a1206;
+  background: var(--map-accent);
+  color: var(--map-ink);
   font-size: 11px;
   font-weight: 700;
   line-height: 17px;
   text-align: center;
-  box-shadow: 0 0 0 2px rgba(8, 13, 20, 0.85);
+  box-shadow: 0 0 0 2px rgba(var(--map-sea-rgb), 0.85);
 }
 
 /* 悬停标签：位置名 · N 个作品 */
@@ -114,8 +369,8 @@ a {
   max-width: 200px;
   padding: 4px 9px;
   border-radius: 7px;
-  background: rgba(8, 13, 20, 0.92);
-  color: #e8eef7;
+  background: rgba(var(--map-sea-rgb), 0.92);
+  color: var(--map-text);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -156,6 +411,7 @@ a {
 }
 
 .brand-name {
+  color: var(--on-map-text);
   font-size: 17px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -167,7 +423,7 @@ a {
 
 .brand-sub {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--on-map-muted);
   letter-spacing: 0.14em;
 }
 
@@ -256,7 +512,7 @@ a {
 }
 
 .search-results button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--tint-rgb), 0.06);
 }
 
 .result-dot {
@@ -303,7 +559,7 @@ a {
   left: 18px;
   bottom: 20px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--on-map-muted);
   line-height: 1.7;
   z-index: 4;
   pointer-events: none;
@@ -314,8 +570,8 @@ a {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
+  background: var(--map-accent);
+  box-shadow: 0 0 10px var(--map-accent);
   margin-right: 6px;
 }
 
@@ -324,7 +580,7 @@ a {
 .stack-layer {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 12, 0.74);
+  background: var(--scrim);
   backdrop-filter: blur(7px);
   display: flex;
   align-items: center;
@@ -366,7 +622,7 @@ a {
   border-radius: 14px;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 20px 46px rgba(var(--shadow-rgb), 0.6);
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: 50% 100%;
 }
@@ -387,7 +643,7 @@ a {
   position: fixed;
   inset: 0;
   /* 完全不透明：底下的后台列表 / 地图不会透上来干扰读感想 */
-  background: #03060a;
+  background: var(--deep);
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -510,7 +766,7 @@ a {
 }
 
 .viewer-full-btn {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(var(--tint-rgb), 0.07);
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--text);
@@ -542,7 +798,7 @@ a {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #000;
+  background: var(--stage);
   border-radius: 4px;
 }
 
@@ -554,7 +810,7 @@ a {
   justify-content: center;
   font-size: 40px;
   color: rgba(255, 255, 255, 0.82);
-  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 2px 20px rgba(0,0,0,0.6);
   pointer-events: none;
 }
 
@@ -582,7 +838,7 @@ a {
 .viewer-caption {
   margin: 14px 0 0;
   font-size: 14px;
-  color: #c3cfdf;
+  color: var(--text-3);
   line-height: 1.8;
   /* 感想是 textarea 写的，保留换行才有分段 */
   white-space: pre-wrap;
@@ -624,7 +880,7 @@ a {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--tint-rgb), 0.06);
   border: 0;
   color: var(--text);
   font-size: 30px;
@@ -635,7 +891,7 @@ a {
 }
 
 .viewer-nav:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--tint-rgb), 0.12);
 }
 
 .viewer-nav.prev {
@@ -653,7 +909,7 @@ a {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #10161f;
+  background: var(--raised);
 }
 
 .media-img svg {
@@ -673,7 +929,7 @@ a {
   position: absolute;
   right: 6px;
   bottom: 6px;
-  background: rgba(0, 0, 0, 0.66);
+  background: rgba(0,0,0,0.66);
   color: #fff;
   font-size: 11px;
   padding: 2px 5px;
@@ -730,7 +986,7 @@ a {
   margin-bottom: 12px;
   border-radius: 8px;
   overflow: hidden;
-  background: #10161f;
+  background: var(--raised);
   border: 1px solid var(--line);
   cursor: pointer;
   transition: transform 0.18s ease, border-color 0.18s ease;
@@ -766,9 +1022,9 @@ a {
   }
 }
 
-/* 顶栏一行已经放不下"品牌 + 居中大搜索框 + 四个入口按钮"（实测临界约 1030px），
-   所以搜索框降到顶栏下面，免得叠在按钮上 */
-@media (max-width: 1080px) {
+/* 顶栏右边那排入口（回到全球/篇章/时间线/后台/配色）宽约 400px，
+   搜索框又是居中的：窗口窄到 ~1240px 时两者会撞上，这时搜索框挪到顶栏下一行 */
+@media (max-width: 1240px) {
   .search {
     top: 68px;
     width: min(420px, 66vw);
@@ -808,7 +1064,7 @@ a {
 
 .admin-stats .bad,
 .bad {
-  color: #ff8f6b;
+  color: var(--bad);
 }
 
 .admin-login {
@@ -828,7 +1084,7 @@ a {
   padding: 11px 14px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #10161f;
+  background: var(--raised);
   color: var(--text);
   font-size: 14px;
   outline: none;
@@ -836,7 +1092,7 @@ a {
 
 .solid-btn {
   background: var(--accent);
-  color: #1a1206;
+  color: var(--accent-ink);
   border: 0;
   border-radius: 8px;
   padding: 11px 18px;
@@ -846,12 +1102,12 @@ a {
 }
 
 .admin-error {
-  color: #ff8f6b;
+  color: var(--bad);
   font-size: 13px;
 }
 
 .dropzone {
-  border: 2px dashed rgba(255, 255, 255, 0.18);
+  border: 2px dashed var(--line-strong);
   border-radius: 14px;
   padding: 34px 20px;
   text-align: center;
@@ -862,7 +1118,7 @@ a {
 .dropzone:hover,
 .dropzone.is-dragging {
   border-color: var(--accent);
-  background: rgba(255, 180, 92, 0.06);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .dropzone p {
@@ -997,8 +1253,8 @@ a {
 }
 
 .vis-btn.is-private {
-  border-color: rgba(255, 180, 92, 0.5);
-  background: rgba(255, 180, 92, 0.12);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent-soft);
 }
 
@@ -1016,14 +1272,14 @@ a {
 }
 
 .del-btn:hover {
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: var(--line-strong);
   color: var(--text);
 }
 
 .del-btn.is-armed {
-  border-color: rgba(255, 106, 92, 0.6);
-  background: rgba(255, 106, 92, 0.14);
-  color: #ff9a8c;
+  border-color: rgba(var(--bad-rgb), 0.6);
+  background: rgba(var(--bad-rgb), 0.14);
+  color: var(--bad-soft);
 }
 
 .del-btn:disabled {
@@ -1044,7 +1300,7 @@ a {
   width: 72px;
   height: 48px;
   border-radius: 5px;
-  background: #10161f;
+  background: var(--raised);
   border: 1px solid var(--line);
 }
 
@@ -1081,12 +1337,12 @@ a {
 
 .note-btn.has-note {
   color: var(--accent-soft);
-  border-color: rgba(255, 180, 92, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 .admin-note-preview {
   font-size: 12px;
-  color: #96a6bb;
+  color: var(--muted-2);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1133,10 +1389,10 @@ a {
   flex: 1;
   min-height: 190px;
   resize: none;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--tint-rgb), 0.04);
   border: 1px solid var(--line);
   border-radius: 10px;
-  color: #d7e0ec;
+  color: var(--text-2);
   font: inherit;
   font-size: 14px;
   line-height: 1.8;
@@ -1211,7 +1467,7 @@ a {
 
 .admin-title-input:focus {
   border-color: var(--accent);
-  background: #10161f;
+  background: var(--raised);
 }
 
 .picker-wrap {
@@ -1241,7 +1497,7 @@ a {
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: var(--bg-2, #151a22);
+  background: var(--raised-2);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -1260,8 +1516,8 @@ a {
   list-style: none;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--bg, #0d1117);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  background: var(--raised);
+  box-shadow: 0 12px 30px rgba(var(--shadow-rgb), 0.45);
 }
 
 .place-search-results button {
@@ -1279,7 +1535,7 @@ a {
 }
 
 .place-search-results button:hover {
-  background: rgba(255, 180, 92, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 /* 搜不到候选时的提示，贴在输入框下面，不占额外高度 */
@@ -1311,9 +1567,9 @@ a {
 }
 
 .loc-mode.is-on {
-  border-color: var(--accent, #ffb45c);
-  background: rgba(255, 180, 92, 0.16);
-  color: var(--accent, #ffb45c);
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
 }
 
 .loc-body {
@@ -1332,7 +1588,7 @@ a {
   padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--bg-2, #151a22);
+  background: var(--raised-2);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -1346,8 +1602,8 @@ a {
   margin-top: 12px;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 1px solid var(--accent, #ffb45c);
-  background: rgba(255, 180, 92, 0.1);
+  border: 1px solid var(--accent);
+  background: rgba(var(--accent-rgb), 0.1);
   font-size: 13px;
 }
 
@@ -1359,7 +1615,7 @@ a {
 }
 
 .loc-apply input {
-  accent-color: var(--accent, #ffb45c);
+  accent-color: var(--accent);
 }
 
 .admin-locations {
@@ -1402,11 +1658,11 @@ a {
 }
 
 .verify-result.ok {
-  color: #7fdca0;
+  color: var(--ok);
 }
 
 .verify-result.bad {
-  color: #ff8f6b;
+  color: var(--bad);
 }
 
 @media (max-width: 700px) {
@@ -1576,13 +1832,10 @@ a {
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #10161f;
+  background: var(--raised);
   color: inherit;
   font: inherit;
-  font-size: 12.5px;
-  /* 站点是常深色，不声明的话原生下拉列表会发白 */
-  color-scheme: dark;
-}
+  font-size: 12.5px;}
 
 .viewer-edit-album select:disabled,
 .upload-album select:disabled {
@@ -1596,7 +1849,7 @@ a {
   inset: 0;
   z-index: 25;
   overflow-y: auto;
-  background: #060b12;
+  background: var(--sunken);
   padding: 22px clamp(18px, 5vw, 64px) 64px;
 }
 
@@ -1658,7 +1911,7 @@ a {
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--tint-rgb), 0.02);
 }
 
 .album-cards li:hover {
@@ -1757,8 +2010,8 @@ a {
   font-size: 11.5px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 180, 92, 0.35);
-  background: rgba(255, 180, 92, 0.1);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.1);
   color: var(--accent-soft);
 }
 
@@ -1774,7 +2027,7 @@ a {
   padding: 7px 11px;
   border-radius: 9px;
   border: 1px solid var(--line);
-  background: #10161f;
+  background: var(--raised);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -1804,7 +2057,7 @@ a {
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--tint-rgb), 0.02);
 }
 
 .album-trip-head {
@@ -1865,7 +2118,7 @@ a {
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #10161f;
+  background: var(--raised);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -1893,7 +2146,7 @@ a {
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #10161f;
+  background: var(--raised);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -1916,4 +2169,203 @@ a {
     grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 8px;
   }
+}
+
+/* ---------- 配色：切换器 + 后台默认 ---------- */
+
+.theme-switch {
+  position: relative;
+}
+
+.theme-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* 三色小样：底、字、强调，压一点排成色卡 */
+.theme-dots {
+  display: inline-flex;
+  flex: none;
+}
+
+.theme-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.theme-dots i + i {
+  margin-left: -4px;
+}
+
+/* 弹层挂在按钮下面（首页顶栏和后台头部都成立） */
+.theme-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 12;
+  width: 250px;
+  max-width: calc(100vw - 28px);
+  padding: 6px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 16px 38px rgba(var(--shadow-rgb), 0.5);
+}
+
+.theme-pop-h {
+  padding: 6px 8px 7px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.theme-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-opt:hover {
+  background: rgba(var(--tint-rgb), 0.06);
+}
+
+.theme-opt.is-on {
+  background: rgba(var(--accent-rgb), 0.14);
+}
+
+.theme-opt .theme-dots {
+  margin-top: 3px;
+}
+
+.theme-opt-text {
+  min-width: 0;
+}
+
+.theme-opt-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.theme-opt-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.theme-tag {
+  padding: 1px 6px;
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+  border-radius: 999px;
+  color: var(--accent-soft);
+  font-size: 10.5px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 手机宽度：按钮只留色卡，名字省下来给前面那排入口腾地方 */
+@media (max-width: 700px) {
+  .theme-label {
+    display: none;
+  }
+  /* 首页顶栏那排在窄屏是横向滚的，absolute 弹层会被容器裁掉 → 改挂 fixed */
+  .topbar .theme-pop {
+    position: fixed;
+    top: 82px;
+    right: 14px;
+  }
+}
+
+/* 后台「外观」：一排色卡就是可选主题，点一下存为站点默认 */
+.theme-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-chip:hover {
+  border-color: var(--accent);
+}
+
+.theme-chip.is-on {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent-soft);
+}
+
+.theme-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.theme-local-note {
+  margin-top: 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.theme-local-note button {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-soft);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* ---------- 404 ---------- */
+
+.notfound {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.notfound h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin: 0 0 10px;
+}
+
+.notfound p {
+  margin: 0 0 18px;
+  font-size: 13px;
+}
+
+.notfound .ghost-btn {
+  display: inline-block;
+  text-decoration: none;
 }

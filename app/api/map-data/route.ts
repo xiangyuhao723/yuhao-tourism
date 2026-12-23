@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { groupIndex, listSections, listTrips, resolveGroup } from "@/lib/server/albums";
 import { listMedia, toMedia } from "@/lib/server/media";
+import { defaultTheme } from "@/lib/server/settings";
 import { locationsForMap } from "@/lib/server/locations";
 
 /**
@@ -19,6 +20,8 @@ export async function GET() {
     media,
     trips: listTrips(),
     sections: listSections(),
+    // 站长定的默认配色，切换器要在上面标「站点默认」
+    defaultTheme: defaultTheme(),
     generatedAt: Date.now(),
   });
 }
