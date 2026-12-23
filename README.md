@@ -180,6 +180,7 @@ python3 scripts/check-exif.py ~/Downloads/某次旅行
 | 备份与恢复 | **已实现**（见上"备份与恢复"） | — |
 | 异地同步 | **已实现**：dir / rsync / R2 三种目标，保留最近 N 份并清旧；R2 走官方 aws 客户端 | R2 那条路缺真实密钥，还没端到端验证过；拿到 key 后 `npm run sync:check` 先看配置 |
 | 底图只用 Natural Earth 轮廓（docs 已更新） | **已实现**：叠 OpenStreetMap 矢量瓦片精细层（`tiles.openfreemap.org`，无 key），区划/水系/路网/建筑/中文地名，最大缩放 z12 → z16；字形自托管（`npm run glyphs`） | 上线时把瓦片改成与站点同域反代 + 缓存：EasyPrivacy 拦截列表里有 `||tiles.openfreemap.org/planet`，装了广告拦截的访客看不到精细层（只退化、不白屏）；改地址只需换 `lib/mapstyle.ts` 的 `OSM_TILES` |
+| 后台会话密钥 | **已收紧**：生产环境没有 `SESSION_SECRET`（或短于 16 字符）时后台整体停用，不再用兜底值——兜底值写在公开仓库里等于公开的签名密钥，谁都能伪造后台 cookie | 部署到 VPS 时记得设 `SESSION_SECRET`（32 字节随机十六进制串）；没设时登录框会直接告诉你原因，公开页面照常 |
 | 库内旧数据 | mock 占位数据（163 条假媒体 / 30 个假位置）已用 `scripts/clean-mock.mjs` 清掉，库里只剩真上传的作品 | 想再看演示数据可以 `npm run seed` 重新灌（会覆盖不了已有 id），但别在真数据齐了以后灌 |
 
 ## 核心原则
