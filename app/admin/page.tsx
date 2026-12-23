@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import AlbumManager from "@/components/admin/AlbumManager";
 import LocationPicker from "@/components/admin/LocationPicker";
 import PlaceSearch from "@/components/admin/PlaceSearch";
 import PhotoViewer from "@/components/PhotoViewer";
 import { formatDate } from "@/lib/data";
-import type { Media } from "@/lib/types";
+import type { Media, Section, Trip } from "@/lib/types";
 import { uploadFileChunked } from "@/lib/uploader";
 
 /** 已传比例，0 字节文件不除零 */
@@ -20,6 +21,8 @@ interface StatusResponse {
   jobs: { pending: number; running: number; failed: number; done: number };
   media: AdminMedia[];
   locations: { id: string; name: string; lat: number; lng: number; mediaCount: number }[];
+  trips: Trip[];
+  sections: Section[];
   missingLocation: number;
 }
 
@@ -50,6 +53,8 @@ export default function AdminPage() {
   const [locMode, setLocMode] = useState<"auto" | "map" | "search" | "numeric">("auto");
   const [batch, setBatch] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const [applyAll, setApplyAll] = useState(true);
+  // 这批传完顺手归入哪个篇章/景点（可留空，之后在编辑浮层里改也行）
+  const [albumPick, setAlbumPick] = useState<{ tripId: string; sectionId: string | null } | null>(null);
   const [numeric, setNumeric] = useState({ lat: "", lng: "" });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
@@ -134,7 +139,9 @@ export default function AdminPage() {
       setMessage(`上传中 ${i + 1}/${files.length} · ${file.name}`);
       setProgress({ index: i, count: files.length, name: file.name, sent: 0, total: file.size });
       try {
-        await uploadFileChunked(file, loc, (sent, total) => setProgress((p) => (p ? { ...p, sent, total } : p)));
+        const done = await uploadFileChunked(file, loc, (sent, total) => setProgress((p) => (p ? { ...p, sent, total } : p)));
+        // 归入篇章走的是编辑浮层那条 PATCH，上传链路本身不用改
+        if (albumPick) await assignAlbum(done.id, albumPick.tripId, albumPick.sectionId);
         ok++;
       } catch (err) {
         failed.add(file);
@@ -149,10 +156,11 @@ export default function AdminPage() {
       setMessage(`${ok} 个已接收，${failed.size} 个失败（${firstError}）；失败的仍在列表里，可直接重试`);
     } else {
       setPending([]);
+      const albumNote = albumPick ? "，已归入所选篇章" : "";
       setMessage(
         manual
-          ? `已接收 ${ok} 个，位置：${manual.name || "手动坐标"}；正在后台解析`
-          : `已接收 ${ok} 个，正在后台解析（EXIF / 缩略图 / 视频）`,
+          ? `已接收 ${ok} 个，位置：${manual.name || "手动坐标"}${albumNote}；正在后台解析`
+          : `已接收 ${ok} 个${albumNote}，正在后台解析（EXIF / 缩略图 / 视频）`,
       );
     }
     void load();
@@ -228,6 +236,45 @@ export default function AdminPage() {
   function applyEdited(id: string, patch: { title: string; caption: string }) {
     setData((d) => (d ? { ...d, media: d.media.map((m) => (m.id === id ? { ...m, ...patch } : m)) } : d));
     void load();
+  }
+
+  /**
+   * 归入篇章/景点。传 null 就是只归篇章或移出，服务端算好的最新归属回写本地列表，
+   * 编辑浮层不用重新拉一遍全站数据就能看见标签变了。
+   */
+  async function assignAlbum(id: string, tripId: string | null, sectionId: string | null) {
+    const res = await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tripId, sectionId }),
+    });
+    const d = (await res.json().catch(() => ({}))) as {
+      tripId?: string | null;
+      sectionId?: string | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      setMessage(d.error ?? "归入失败");
+      return;
+    }
+    setData((cur) =>
+      cur
+        ? {
+            ...cur,
+            media: cur.media.map((m) =>
+              m.id === id ? { ...m, tripId: d.tripId ?? null, sectionId: d.sectionId ?? null } : m,
+            ),
+          }
+        : cur,
+    );
+  }
+
+  /** 列表行上的小标签：这篇/这景点叫什么 */
+  function albumName(m: AdminMedia): string {
+    const trip = data?.trips.find((t) => t.id === m.tripId);
+    if (!trip) return "";
+    const section = data?.sections.find((s) => s.id === m.sectionId);
+    return section ? `${trip.title} · ${section.title}` : trip.title;
   }
 
   /** 切换公开/私密：先改本地（按钮立刻变），再落库刷新 */
@@ -436,6 +483,44 @@ export default function AdminPage() {
             </button>
           </div>
         )}
+
+        <div className="upload-album">
+          <span className="muted">这批归入</span>
+          <select
+            value={albumPick?.tripId ?? ""}
+            onChange={(e) => {
+              const v = e.target.value;
+              setAlbumPick(v ? { tripId: v, sectionId: null } : null);
+            }}
+          >
+            <option value="">先不归类</option>
+            {(data?.trips ?? []).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <select
+            value={albumPick?.sectionId ?? ""}
+            disabled={!albumPick?.tripId}
+            onChange={(e) => {
+              const v = e.target.value;
+              setAlbumPick((cur) => (cur ? { ...cur, sectionId: v || null } : cur));
+            }}
+          >
+            <option value="">不分景点</option>
+            {(data?.sections ?? [])
+              .filter((s) => s.tripId === albumPick?.tripId)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+          </select>
+          <span className="muted">
+            {albumPick ? "传完这批就归进去" : "绑过位置的景点会自动收照片，这里只用来手动指定"}
+          </span>
+        </div>
       </section>
 
       <section
@@ -598,6 +683,7 @@ export default function AdminPage() {
                     <>{m.status === "failed" ? "处理失败" : "处理中"}</>
                   )}
                 </span>
+                <span className="admin-album-tag">{albumName(m) || "未归篇章"}</span>
                 <span className="admin-note-row">
                   <button
                     className={`note-btn${m.caption ? " has-note" : ""}`}
@@ -640,6 +726,15 @@ export default function AdminPage() {
           ))}
         </ul>
       </section>
+
+      <AlbumManager
+        trips={data?.trips ?? []}
+        sections={data?.sections ?? []}
+        media={data?.media ?? []}
+        locations={data?.locations ?? []}
+        onChanged={() => void load()}
+        onMessage={setMessage}
+      />
 
       <section className="admin-section">
         <h2>位置（{data?.locations.length ?? 0}）</h2>
@@ -732,6 +827,8 @@ export default function AdminPage() {
           deleting={deleteBusy === editingMedia.id}
           onTogglePicking={setPicking}
           picking={picking === editingMedia.id}
+          albums={{ trips: data!.trips ?? [], sections: data!.sections ?? [] }}
+          onAssign={(id, tripId, sectionId) => void assignAlbum(id, tripId, sectionId)}
           locationPanel={
             <span className="picker-wrap">
               <LocationPicker onPick={(lat, lng) => void saveLocation(editingMedia.id, lat, lng)} />

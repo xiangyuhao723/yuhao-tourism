@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { DATA_DIR } from "@/lib/db";
+import { assignAlbum, groupIndex, resolveGroup, type Group } from "@/lib/server/albums";
 import { isAdmin } from "@/lib/server/auth";
 import { createBackup, listBackups } from "@/lib/server/backup";
 import { deleteMedia, getMedia, updateMedia } from "@/lib/server/media";
@@ -21,6 +22,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     caption?: string;
     visibility?: string;
     placeName?: string;
+    tripId?: string | null;
+    sectionId?: string | null;
   };
 
   const patch: Record<string, unknown> = {};
@@ -38,12 +41,24 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
   updateMedia(id, patch);
 
+  // 归入篇章只在请求带了这两个键时才动：改标题/感想不该顺手把照片挪出篇章
+  let album: Group | null = null;
+  if (body.tripId !== undefined || body.sectionId !== undefined) {
+    const result = assignAlbum(id, body.tripId ?? null, body.sectionId ?? null);
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+  }
+
   if (patch.lat !== undefined && patch.lng !== undefined) {
     // 用户是从地名搜索选的，那个名字就是他要的叫法，直接沿用，别再让高德重新命名
     locationId = await reassignLocation(id, body.lat!, body.lng!, { nameHint: body.placeName });
   }
 
-  return NextResponse.json({ ok: true, locationId });
+  // 归组是读的时候算的（手工优先，其次按位置自动归入），改完位置结果可能就变了，
+  // 所以把最新的归属回给前端，编辑浮层不用重新拉一遍全站数据
+  const fresh = getMedia(id);
+  if (fresh) album = resolveGroup(fresh, groupIndex());
+
+  return NextResponse.json({ ok: true, locationId, tripId: album?.tripId ?? null, sectionId: album?.sectionId ?? null });
 }
 
 /** 距上次快照不超过这个时间就复用，别连删十张就打十份快照 */

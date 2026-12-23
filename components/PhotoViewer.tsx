@@ -3,7 +3,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MediaImage } from "./MediaImage";
 import { formatDate, formatDuration } from "@/lib/data";
-import type { Media } from "@/lib/types";
+import type { Media, Section, Trip } from "@/lib/types";
+
+/** "北京篇 · 故宫" 这样的小标签；没归篇章就空着 */
+function albumCrumb(media: Media, albums?: { trips: Trip[]; sections: Section[] }): string {
+  if (!media.tripId) return "";
+  const trip = albums?.trips.find((t) => t.id === media.tripId);
+  if (!trip) return "";
+  const section = media.sectionId ? albums?.sections.find((s) => s.id === media.sectionId) : null;
+  return section ? `${trip.title} · ${section.title}` : trip.title;
+}
 
 /**
  * 全屏查看器：左右切换、键盘、滑动、上下滑动收起。
@@ -23,6 +32,8 @@ export default function PhotoViewer({
   onTogglePicking,
   locationPanel,
   picking = false,
+  albums,
+  onAssign,
 }: {
   media: Media[];
   index: number;
@@ -41,6 +52,10 @@ export default function PhotoViewer({
   onTogglePicking?: (id: string | null) => void;
   locationPanel?: ReactNode;
   picking?: boolean;
+  /** 篇章结构：访客侧显示"北京篇 · 故宫"，后台侧变成归入的下拉 */
+  albums?: { trips: Trip[]; sections: Section[] };
+  /** 后台归入：选了景点就以它所属的篇章为准；两个都传 null 就是移出篇章 */
+  onAssign?: (id: string, tripId: string | null, sectionId: string | null) => void;
 }) {
   const [drag, setDrag] = useState(0);
   // 原图按需加载：默认只取派生大图，点了「查看原图」才去要全尺寸（并先给访客看体积）
@@ -154,9 +169,14 @@ export default function PhotoViewer({
               onTogglePicking={onTogglePicking}
               locationPanel={locationPanel}
               picking={picking}
+              albums={albums}
+              onAssign={onAssign}
             />
           ) : (
             <>
+              {albumCrumb(current, albums) && (
+                <div className="viewer-album">{albumCrumb(current, albums)}</div>
+              )}
               <div className="viewer-title">
                 {current.title}
                 {current.kind === "video" && (
@@ -271,6 +291,8 @@ function MediaEditor({
   onTogglePicking,
   locationPanel,
   picking,
+  albums,
+  onAssign,
 }: {
   media: Media;
   onSaved?: (id: string, patch: { title: string; caption: string }) => void;
@@ -281,6 +303,8 @@ function MediaEditor({
   onTogglePicking?: (id: string | null) => void;
   locationPanel?: ReactNode;
   picking?: boolean;
+  albums?: { trips: Trip[]; sections: Section[] };
+  onAssign?: (id: string, tripId: string | null, sectionId: string | null) => void;
 }) {
   const [title, setTitle] = useState(media.title);
   const [caption, setCaption] = useState(media.caption);
@@ -313,6 +337,21 @@ function MediaEditor({
     }
   };
 
+  // 归入：景点决定篇章，所以当前篇章要从景点反查；只归篇章时 section 为空
+  const section = albums?.sections.find((s) => s.id === media.sectionId) ?? null;
+  const activeTripId = section?.tripId ?? media.tripId ?? "";
+  const sectionsOfActive = albums?.sections.filter((s) => s.tripId === activeTripId) ?? [];
+
+  const pickTrip = (tripId: string) => {
+    if (!tripId) return onAssign?.(media.id, null, null);
+    // 篇章没变、本来也没分景点，就不用发请求
+    if (tripId === activeTripId && !section) return;
+    // 换篇章就把景点清掉——景点是属于上一个篇章的
+    onAssign?.(media.id, tripId, null);
+  };
+  const pickSection = (sectionId: string) =>
+    onAssign?.(media.id, sectionId ? null : activeTripId || null, sectionId || null);
+
   return (
     <div
       className="viewer-edit"
@@ -330,6 +369,32 @@ function MediaEditor({
         {formatDate(media.takenAt)}
         {media.kind === "video" && <span className="viewer-dur"> · 视频 {formatDuration(media.duration ?? 0)}</span>}
       </div>
+      {onAssign && albums && (
+        <div className="viewer-edit-album">
+          <span className="muted">归入</span>
+          <select value={activeTripId} onChange={(e) => pickTrip(e.target.value)}>
+            <option value="">不归篇章</option>
+            {albums.trips.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <select
+            value={section?.id ?? ""}
+            onChange={(e) => pickSection(e.target.value)}
+            disabled={!activeTripId}
+            title="选一个景点；绑了位置的景点会自动收下那里的照片"
+          >
+            <option value="">不分景点</option>
+            {sectionsOfActive.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <textarea
         className="viewer-edit-caption"
         value={caption}

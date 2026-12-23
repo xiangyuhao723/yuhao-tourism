@@ -1448,3 +1448,370 @@ a {
     min-height: 110px;
   }
 }
+
+/* ---------- 篇章：查看器里的小标签 ---------- */
+
+.viewer-album {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  opacity: 0.92;
+}
+
+/* 编辑浮层里的归入下拉 */
+.viewer-edit-album {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.viewer-edit-album select,
+.album-section select,
+.album-add-section select,
+.upload-album select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #10161f;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  /* 站点是常深色，不声明的话原生下拉列表会发白 */
+  color-scheme: dark;
+}
+
+.viewer-edit-album select:disabled,
+.upload-album select:disabled {
+  opacity: 0.45;
+}
+
+/* ---------- 篇章：前台浏览面板 ---------- */
+
+.album-browser {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  overflow-y: auto;
+  background: #060b12;
+  padding: 22px clamp(18px, 5vw, 64px) 64px;
+}
+
+.album-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+
+.album-kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+}
+
+.album-x {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.album-x:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.album-h {
+  margin: 10px 0 4px;
+  font-size: clamp(20px, 3.4vw, 30px);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.album-sub {
+  margin: 0 0 6px;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.album-cards {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 18px;
+}
+
+.album-cards li {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.album-cards li:hover {
+  border-color: var(--accent);
+}
+
+.album-cards .media-img,
+.album-items .media-img {
+  height: auto;
+  aspect-ratio: 4 / 3;
+}
+
+.album-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.album-card-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.album-card-sub {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.album-cards .muted,
+.album-group h3 .muted {
+  font-size: 12px;
+}
+
+.album-group {
+  margin-top: 26px;
+}
+
+.album-group h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-left: 2px solid var(--accent);
+  padding-left: 9px;
+}
+
+.album-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.album-item {
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.album-item:hover {
+  border-color: var(--accent);
+}
+
+.album-item-title {
+  display: block;
+  padding: 6px 2px 2px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 篇章：后台管理 ---------- */
+
+.upload-album {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.admin-album-tag {
+  align-self: flex-start;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 180, 92, 0.35);
+  background: rgba(255, 180, 92, 0.1);
+  color: var(--accent-soft);
+}
+
+.album-new {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.album-new input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #10161f;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.album-new input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.muted.is-empty {
+  display: block;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.album-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.album-trip {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.album-trip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.album-trip-head .admin-title-input {
+  flex: 1;
+  min-width: 140px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.album-summary {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.album-summary:hover {
+  border-color: var(--line);
+}
+
+.album-summary:focus {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.album-sections {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.album-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.album-section input {
+  width: 160px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #10161f;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.album-section input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.album-add-btn {
+  margin-top: 12px;
+}
+
+.album-add-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.album-add-section input {
+  width: 180px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #10161f;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.album-add-section input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .album-browser {
+    padding: 18px 16px 48px;
+  }
+  .album-cards {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
+  }
+  .album-items {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 8px;
+  }
+}

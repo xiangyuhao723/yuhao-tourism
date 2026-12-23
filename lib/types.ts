@@ -25,6 +25,24 @@ export interface Media {
   status?: string;
   /** 是否对外可见；private 的作品不进地图、时间线与牌堆，只在后台可见 */
   visibility?: "public" | "private";
+  /** 归入的篇章/景点；没归入就是 null。由服务端按 albums.ts 的四条规则现算，不存库 */
+  tripId?: string | null;
+  sectionId?: string | null;
+}
+
+/** 篇章，比如"北京篇"：一段旅程的叙事单位，本身不带坐标 */
+export interface Trip {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+/** 景点篇，篇章下面的一层（北京篇里的"故宫"）。locationId 是自动归入用的位置绑定 */
+export interface Section {
+  id: string;
+  tripId: string;
+  title: string;
+  locationId: string | null;
 }
 
 export interface Location {

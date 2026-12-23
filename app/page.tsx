@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import AlbumBrowser from "@/components/AlbumBrowser";
 import PhotoStack from "@/components/PhotoStack";
 import PhotoViewer from "@/components/PhotoViewer";
 import SearchBox from "@/components/SearchBox";
@@ -13,9 +14,10 @@ import type { JumpTarget } from "@/components/MapCanvas";
 const MapCanvas = dynamic(() => import("@/components/MapCanvas"), { ssr: false });
 
 export default function Home() {
-  const { locations, byLocation } = useSiteData();
+  const { locations, media, byLocation, trips, sections } = useSiteData();
   const [stack, setStack] = useState<{ loc: Location; media: Media[] } | null>(null);
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
+  const [albumsOpen, setAlbumsOpen] = useState(false);
   const [jump, setJump] = useState<JumpTarget | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -70,6 +72,9 @@ export default function Home() {
           >
             回到全球
           </button>
+          <button className="ghost-btn" onClick={() => setAlbumsOpen(true)}>
+            篇章{trips.length ? ` · ${trips.length}` : ""}
+          </button>
           <Link className="ghost-btn" href="/timeline">
             时间线
           </Link>
@@ -103,12 +108,23 @@ export default function Home() {
         />
       )}
 
+      {albumsOpen && (
+        <AlbumBrowser
+          trips={trips}
+          sections={sections}
+          media={media}
+          onClose={() => setAlbumsOpen(false)}
+          onOpenMedia={(list, index) => setViewer({ media: list, index })}
+        />
+      )}
+
       {viewer && (
         <PhotoViewer
           media={viewer.media}
           index={viewer.index}
           onIndexChange={(index) => setViewer((v) => (v ? { ...v, index } : v))}
           onClose={() => setViewer(null)}
+          albums={{ trips, sections }}
         />
       )}
     </main>

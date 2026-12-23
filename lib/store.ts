@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Location, Media } from "./types";
+import type { Location, Media, Section, Trip } from "./types";
 
 export interface SiteData {
   locations: Location[];
   media: Media[];
+  /** 篇章结构；照片靠自身的 tripId/sectionId 归进去（服务端算好的） */
+  trips: Trip[];
+  sections: Section[];
   byLocation: Map<string, Media[]>;
   source: "api" | "mock";
   loading: boolean;
@@ -18,6 +21,8 @@ export interface SiteData {
 export function useSiteData(): SiteData {
   const [locations, setLocations] = useState<Location[]>([]);
   const [media, setMedia] = useState<Media[]>([]);
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
   const [source] = useState<"api" | "mock">("api");
   const [loading, setLoading] = useState(true);
 
@@ -29,6 +34,8 @@ export function useSiteData(): SiteData {
         if (!alive || !d || !Array.isArray(d.locations)) return;
         setLocations(d.locations);
         setMedia(d.media ?? []);
+        setTrips(Array.isArray(d.trips) ? d.trips : []);
+        setSections(Array.isArray(d.sections) ? d.sections : []);
       })
       .catch(() => {})
       .finally(() => {
@@ -52,5 +59,5 @@ export function useSiteData(): SiteData {
     return map;
   }, [media]);
 
-  return { locations, media, byLocation, source, loading };
+  return { locations, media, trips, sections, byLocation, source, loading };
 }

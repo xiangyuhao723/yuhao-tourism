@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { getDb, MEDIA_DIR, now } from "../db";
+import type { Group } from "./albums";
 import type { Media } from "../types";
 
 export interface MediaRow {
@@ -14,6 +15,7 @@ export interface MediaRow {
   location_source: string | null;
   location_id: string | null;
   trip_id: string | null;
+  section_id: string | null;
   sort_order: number;
   visibility: string;
   is_favorite: number;
@@ -222,8 +224,12 @@ export function deleteMedia(id: string): DeleteResult | null {
   };
 }
 
-/** 给前端用的媒体对象，附带可用的预览图路径 */
-export function toMedia(row: MediaRow): Media & { thumbPath: string | null; status: string } {
+/**
+ * 给前端用的媒体对象，附带可用的预览图路径。
+ * group 由 lib/server/albums.ts 的 resolveGroup 算好传进来（一次建索引、整批复用），
+ * 不传就当没归入任何篇章。
+ */
+export function toMedia(row: MediaRow, group?: Group): Media & { thumbPath: string | null; status: string } {
   const thumb = fileVariant(row.id, "thumb");
   const large = fileVariant(row.id, "large");
   const poster = fileVariant(row.id, "poster");
@@ -249,5 +255,7 @@ export function toMedia(row: MediaRow): Media & { thumbPath: string | null; stat
     videoPath: video?.path ?? null,
     status: row.status,
     visibility: row.visibility === "private" ? "private" : "public",
+    tripId: group?.tripId ?? null,
+    sectionId: group?.sectionId ?? null,
   };
 }
