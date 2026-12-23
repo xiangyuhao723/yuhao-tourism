@@ -717,7 +717,10 @@ export default function AdminPage() {
           media={data!.media}
           index={data!.media.indexOf(editingMedia)}
           onIndexChange={setEditing}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setPicking(null);
+          }}
           editable
           onSaved={applyEdited}
           onToggleVisibility={(id) => {
@@ -727,6 +730,19 @@ export default function AdminPage() {
           onDelete={(id) => void removeMedia(id)}
           deleteArmed={confirmDelete === editingMedia.id}
           deleting={deleteBusy === editingMedia.id}
+          onTogglePicking={setPicking}
+          picking={picking === editingMedia.id}
+          locationPanel={
+            <span className="picker-wrap">
+              <LocationPicker onPick={(lat, lng) => void saveLocation(editingMedia.id, lat, lng)} />
+              <PlaceSearch
+                onPick={(lat, lng, name) => void saveLocation(editingMedia.id, lat, lng, name)}
+              />
+              <button className="ghost-btn" onClick={() => setPicking(null)}>
+                收起
+              </button>
+            </span>
+          }
         />
       )}
     </main>

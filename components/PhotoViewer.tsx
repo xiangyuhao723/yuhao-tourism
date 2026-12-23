@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MediaImage } from "./MediaImage";
 import { formatDate, formatDuration } from "@/lib/data";
 import type { Media } from "@/lib/types";
@@ -20,6 +20,9 @@ export default function PhotoViewer({
   onDelete,
   deleteArmed = false,
   deleting = false,
+  onTogglePicking,
+  locationPanel,
+  picking = false,
 }: {
   media: Media[];
   index: number;
@@ -34,6 +37,10 @@ export default function PhotoViewer({
   onDelete?: (id: string) => void;
   deleteArmed?: boolean;
   deleting?: boolean;
+  /** 补位置：面板由外层给（免得公开页那边也跟着打包后台的选点组件） */
+  onTogglePicking?: (id: string | null) => void;
+  locationPanel?: ReactNode;
+  picking?: boolean;
 }) {
   const [drag, setDrag] = useState(0);
   // 原图按需加载：默认只取派生大图，点了「查看原图」才去要全尺寸（并先给访客看体积）
@@ -144,6 +151,9 @@ export default function PhotoViewer({
               onDelete={onDelete}
               deleteArmed={deleteArmed}
               deleting={deleting}
+              onTogglePicking={onTogglePicking}
+              locationPanel={locationPanel}
+              picking={picking}
             />
           ) : (
             <>
@@ -256,6 +266,9 @@ function MediaEditor({
   onDelete,
   deleteArmed,
   deleting,
+  onTogglePicking,
+  locationPanel,
+  picking,
 }: {
   media: Media;
   onSaved?: (id: string, patch: { title: string; caption: string }) => void;
@@ -263,6 +276,9 @@ function MediaEditor({
   onDelete?: (id: string) => void;
   deleteArmed?: boolean;
   deleting?: boolean;
+  onTogglePicking?: (id: string | null) => void;
+  locationPanel?: ReactNode;
+  picking?: boolean;
 }) {
   const [title, setTitle] = useState(media.title);
   const [caption, setCaption] = useState(media.caption);
@@ -352,13 +368,24 @@ function MediaEditor({
               {deleting ? "删除中…" : deleteArmed ? "确认删除?" : "删除这个作品"}
             </button>
           )}
+          {onTogglePicking && (
+            <button
+              className={`ghost-btn${picking ? " is-on" : ""}`}
+              onClick={() => onTogglePicking(picking ? null : media.id)}
+              title="在地图上点一下或搜地名，重新钉这张照片的位置"
+            >
+              {media.lat && media.lng ? "改位置" : "补位置"}
+            </button>
+          )}
           <span className="muted">
             {deleteArmed
               ? "再点一次就真删：原图与派生图一起删，删前服务端自动打一份快照"
-              : "开关和删除与列表里那两个按钮是同一件事"}
+              : "这三个按钮与列表行里的那几个是同一件事"}
           </span>
         </div>
       )}
+
+      {picking && locationPanel && <div className="viewer-edit-picker">{locationPanel}</div>}
     </div>
   );
 }
