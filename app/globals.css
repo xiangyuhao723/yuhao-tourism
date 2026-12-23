@@ -1066,36 +1066,68 @@ a {
   white-space: pre-wrap;
 }
 
-.admin-note-edit {
+.admin-thumb.is-clickable {
+  cursor: pointer;
+  outline: 1px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease;
+}
+
+.admin-thumb.is-clickable:hover {
+  outline-color: var(--accent);
+}
+
+/* 查看器里的编辑表单：和访客看到的同一套版式 */
+.viewer-edit {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 10px;
+  min-height: 0;
 }
 
-.admin-note-input {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.viewer-edit-title {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.7;
-  padding: 9px 11px;
+  font-size: 17px;
+  padding: 2px 0 6px;
 }
 
-.admin-note-input:focus {
+.viewer-edit-title:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.viewer-edit-caption {
+  flex: 1;
+  min-height: 190px;
+  resize: none;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: #d7e0ec;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+  padding: 12px 13px;
+}
+
+.viewer-edit-caption:focus {
   outline: none;
   border-color: var(--accent);
 }
 
-.admin-note-actions {
+.viewer-edit-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+}
+
+.viewer-body.is-editing .viewer-side {
+  width: 360px;
 }
 
 .admin-title-input {
@@ -1349,5 +1381,12 @@ a {
   }
   .viewer-strip {
     margin-top: 10px;
+  }
+  .viewer-body.is-editing .viewer-side {
+    width: auto;
+    max-height: 46vh;
+  }
+  .viewer-edit-caption {
+    min-height: 110px;
   }
 }

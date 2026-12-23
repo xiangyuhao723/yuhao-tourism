@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import LocationPicker from "@/components/admin/LocationPicker";
 import PlaceSearch from "@/components/admin/PlaceSearch";
+import PhotoViewer from "@/components/PhotoViewer";
 import { formatDate } from "@/lib/data";
+import type { Media } from "@/lib/types";
 import { uploadFileChunked } from "@/lib/uploader";
 
 /** 已传比例，0 字节文件不除零 */
@@ -11,21 +13,8 @@ function pct(sent: number, total: number): number {
   return total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 100;
 }
 
-interface AdminMedia {
-  id: string;
-  kind: string;
-  title: string;
-  caption: string;
-  lat: number;
-  lng: number;
-  takenAt: string;
-  duration: number | null;
-  hue: number;
-  thumbPath: string | null;
-  status: string;
-  locationId: string;
-  visibility: string;
-}
+/** 后台直接用前台那套 Media 结构（toMedia 的返回），编辑浮层可以原样复用查看器 */
+type AdminMedia = Media;
 
 interface StatusResponse {
   jobs: { pending: number; running: number; failed: number; done: number };
@@ -64,8 +53,8 @@ export default function AdminPage() {
   const [numeric, setNumeric] = useState({ lat: "", lng: "" });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null);
-  const [editingNote, setEditingNote] = useState<string | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
+  // 写感想的浮层：存的是"全部媒体"列表里的第几个（可以直接左右翻着写完一批）
+  const [editing, setEditing] = useState<number | null>(null);
   const [pending, setPending] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ index: number; count: number; name: string; sent: number; total: number } | null>(null);
@@ -235,20 +224,9 @@ export default function AdminPage() {
     void load();
   }
 
-  /** 保存这张照片的感想（caption）；失败时不要收起编辑框，免得白打一遍字 */
-  async function saveNote(id: string, caption: string) {
-    const res = await fetch(`/api/media/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ caption }),
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setMessage(`感想没存上：${body.error ?? "未知错误"}`);
-      return;
-    }
-    setEditingNote(null);
-    setMessage("感想已保存");
+  /** 大图编辑浮层保存完：先改本地（列表立刻跟着变），再拉一次服务端确认 */
+  function applyEdited(id: string, patch: { title: string; caption: string }) {
+    setData((d) => (d ? { ...d, media: d.media.map((m) => (m.id === id ? { ...m, ...patch } : m)) } : d));
     void load();
   }
 
@@ -577,9 +555,13 @@ export default function AdminPage() {
       <section className="admin-section">
         <h2>全部媒体（{data?.media.length ?? 0}）</h2>
         <ul className="admin-list">
-          {(data?.media ?? []).map((m) => (
+          {(data?.media ?? []).map((m, idx) => (
             <li key={m.id}>
-              <span className="admin-thumb">
+              <span
+                className="admin-thumb is-clickable"
+                onClick={() => setEditing(idx)}
+                title="用查看器同款版式编辑标题与感想"
+              >
                 {m.thumbPath ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={`/api/file/${m.thumbPath}`} alt="" />
@@ -589,6 +571,7 @@ export default function AdminPage() {
               </span>
               <span className="admin-meta">
                 <input
+                  key={`${m.id}-${m.title}`}
                   className="admin-title-input"
                   defaultValue={m.title}
                   onBlur={(e) => e.target.value !== m.title && void saveTitle(m.id, e.target.value)}
@@ -605,46 +588,20 @@ export default function AdminPage() {
                     <>{m.status === "failed" ? "处理失败" : "处理中"}</>
                   )}
                 </span>
-                {editingNote === m.id ? (
-                  <span className="admin-note-edit">
-                    <textarea
-                      className="admin-note-input"
-                      rows={4}
-                      value={noteDraft}
-                      placeholder="写下这一刻的想法，访客会在照片旁边读到（可换行分段）"
-                      onChange={(e) => setNoteDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void saveNote(m.id, noteDraft);
-                      }}
-                    />
-                    <span className="admin-note-actions">
-                      <button className="solid-btn" onClick={() => void saveNote(m.id, noteDraft)}>
-                        保存感想
-                      </button>
-                      <button className="ghost-btn" onClick={() => setEditingNote(null)}>
-                        取消
-                      </button>
-                      <span className="muted">⌘/Ctrl + Enter 保存 · 清空即删掉感想</span>
-                    </span>
-                  </span>
-                ) : (
-                  <span className="admin-note-row">
-                    <button
-                      className={`note-btn${m.caption ? " has-note" : ""}`}
-                      onClick={() => {
-                        setEditingNote(m.id);
-                        setNoteDraft(m.caption);
-                      }}
-                    >
-                      {m.caption ? "改感想" : "写感想"}
-                    </button>
-                    {m.caption ? (
-                      <span className="admin-note-preview">{m.caption}</span>
-                    ) : (
-                      <span className="muted">还没写感想</span>
-                    )}
-                  </span>
-                )}
+                <span className="admin-note-row">
+                  <button
+                    className={`note-btn${m.caption ? " has-note" : ""}`}
+                    onClick={() => setEditing(idx)}
+                    title="用查看器同款版式编辑标题与感想"
+                  >
+                    {m.caption ? "改感想" : "写感想"}
+                  </button>
+                  {m.caption ? (
+                    <span className="admin-note-preview">{m.caption}</span>
+                  ) : (
+                    <span className="muted">还没写感想</span>
+                  )}
+                </span>
               </span>
               <button
                 className={`vis-btn${m.visibility === "private" ? " is-private" : ""}`}
@@ -744,6 +701,17 @@ export default function AdminPage() {
           <div className={`verify-result ${syncMessage.startsWith("✓") ? "ok" : "bad"}`}>{syncMessage}</div>
         )}
       </section>
+
+      {editing !== null && (data?.media.length ?? 0) > 0 && (
+        <PhotoViewer
+          media={data!.media}
+          index={Math.min(editing, data!.media.length - 1)}
+          onIndexChange={setEditing}
+          onClose={() => setEditing(null)}
+          editable
+          onSaved={applyEdited}
+        />
+      )}
     </main>
   );
 }

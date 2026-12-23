@@ -7,17 +7,24 @@ import type { Media } from "@/lib/types";
 
 /**
  * 全屏查看器：左右切换、键盘、滑动、上下滑动收起。
+ * editable 时左侧文字栏变成可写的表单（后台用），版式与访客看到的一模一样。
  */
 export default function PhotoViewer({
   media,
   index,
   onIndexChange,
   onClose,
+  editable = false,
+  onSaved,
 }: {
   media: Media[];
   index: number;
   onIndexChange: (i: number) => void;
   onClose: () => void;
+  /** 站长模式：左边那一栏从"读"变成"写" */
+  editable?: boolean;
+  /** 保存成功后回传，供外层同步列表 */
+  onSaved?: (id: string, patch: { title: string; caption: string }) => void;
 }) {
   const [drag, setDrag] = useState(0);
   // 原图按需加载：默认只取派生大图，点了「查看原图」才去要全尺寸（并先给访客看体积）
@@ -40,13 +47,19 @@ export default function PhotoViewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (editable) {
+        const t = e.target as HTMLElement | null;
+        // 编辑时键盘归输入框：方向键是移动光标，Esc 也不该把人刚写的字丢掉
+        const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+        if (typing) return;
+      }
       if (e.key === "ArrowRight") onIndexChange(Math.min(index + 1, media.length - 1));
       if (e.key === "ArrowLeft") onIndexChange(Math.max(index - 1, 0));
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, media.length, onIndexChange, onClose]);
+  }, [index, media.length, onIndexChange, onClose, editable]);
 
   if (!current) return null;
 
@@ -105,17 +118,28 @@ export default function PhotoViewer({
         </button>
       </div>
 
-      <div className="viewer-body">
+      <div className={`viewer-body${editable ? " is-editing" : ""}`}>
         {/* 宽屏在左边、窄屏在照片下方（靠 CSS 的 column-reverse 调顺序） */}
-        <aside className="viewer-side">
-          <div className="viewer-title">
-            {current.title}
-            {current.kind === "video" && (
-              <span className="viewer-dur"> {formatDuration(current.duration ?? 0)}</span>
-            )}
-          </div>
-          <div className="viewer-date">{formatDate(current.takenAt)}</div>
-          {current.caption && <p className="viewer-caption">{current.caption}</p>}
+        <aside
+          className="viewer-side"
+          onPointerDown={(e) => editable && e.stopPropagation()}
+          onPointerMove={(e) => editable && e.stopPropagation()}
+          onPointerUp={(e) => editable && e.stopPropagation()}
+        >
+          {editable ? (
+            <MediaEditor key={current.id} media={current} onSaved={onSaved} />
+          ) : (
+            <>
+              <div className="viewer-title">
+                {current.title}
+                {current.kind === "video" && (
+                  <span className="viewer-dur"> {formatDuration(current.duration ?? 0)}</span>
+                )}
+              </div>
+              <div className="viewer-date">{formatDate(current.takenAt)}</div>
+              {current.caption && <p className="viewer-caption">{current.caption}</p>}
+            </>
+          )}
         </aside>
 
         <div className="viewer-stage" style={{ transform: `translateX(${drag}px)` }}>
@@ -200,6 +224,84 @@ export default function PhotoViewer({
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * 站长在查看器里直接改标题与感想：版式就是访客看到的那一套，
+ * 所以写完不用提交后再去别处确认"长什么样"。
+ */
+function MediaEditor({
+  media,
+  onSaved,
+}: {
+  media: Media;
+  onSaved?: (id: string, patch: { title: string; caption: string }) => void;
+}) {
+  const [title, setTitle] = useState(media.title);
+  const [caption, setCaption] = useState(media.caption);
+  const [busy, setBusy] = useState(false);
+  const [savedAt, setSavedAt] = useState(0);
+  const [error, setError] = useState("");
+  const dirty = title !== media.title || caption !== media.caption;
+
+  const save = async () => {
+    if (busy || !dirty) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/media/${media.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, caption }),
+      });
+      if (res.ok) {
+        setSavedAt(Date.now());
+        onSaved?.(media.id, { title, caption });
+      } else {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(body.error ?? "没存上");
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="viewer-edit"
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void save();
+      }}
+    >
+      <input
+        className="viewer-edit-title"
+        value={title}
+        placeholder="标题"
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <div className="viewer-date">
+        {formatDate(media.takenAt)}
+        {media.kind === "video" && <span className="viewer-dur"> · 视频 {formatDuration(media.duration ?? 0)}</span>}
+      </div>
+      <textarea
+        className="viewer-edit-caption"
+        value={caption}
+        rows={9}
+        placeholder="写下这一刻的想法。换行和空行会原样保留成分段。"
+        onChange={(e) => setCaption(e.target.value)}
+      />
+      <div className="viewer-edit-actions">
+        <button className="solid-btn" onClick={() => void save()} disabled={busy || !dirty}>
+          {busy ? "保存中…" : "保存"}
+        </button>
+        <span className={error ? "bad" : "muted"}>
+          {error || (dirty ? "未保存 · ⌘/Ctrl + Enter" : savedAt ? "已保存 ✓" : "还没有改动")}
+        </span>
+      </div>
     </div>
   );
 }
