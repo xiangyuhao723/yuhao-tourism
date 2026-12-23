@@ -169,6 +169,8 @@ export default function PhotoViewer({
           )}
         </aside>
 
+        {/* 箭头挂在照片区上，才不会盖到左边那栏文字（竖排时也一样贴着照片两侧） */}
+        <div className="viewer-stagearea">
         <div className="viewer-stage" style={{ transform: `translateX(${drag}px)` }}>
         <div className="viewer-frame">
           {current.kind === "video" && current.videoPath ? (
@@ -215,6 +217,25 @@ export default function PhotoViewer({
             </>
           )}
         </div>
+          {media.length > 1 && (
+            <>
+              <button
+                className="viewer-nav prev"
+                onClick={() => onIndexChange(Math.max(index - 1, 0))}
+                aria-label="上一张"
+              >
+                ‹
+              </button>
+              <button
+                className="viewer-nav next"
+                onClick={() => onIndexChange(Math.min(index + 1, media.length - 1))}
+                aria-label="下一张"
+              >
+                ›
+              </button>
+            </>
+          )}
+        </div>
         </div>
       </div>
 
@@ -232,25 +253,6 @@ export default function PhotoViewer({
           ))}
         </div>
       </div>
-
-      {media.length > 1 && (
-        <>
-          <button
-            className="viewer-nav prev"
-            onClick={() => onIndexChange(Math.max(index - 1, 0))}
-            aria-label="上一张"
-          >
-            ‹
-          </button>
-          <button
-            className="viewer-nav next"
-            onClick={() => onIndexChange(Math.min(index + 1, media.length - 1))}
-            aria-label="下一张"
-          >
-            ›
-          </button>
-        </>
-      )}
     </div>
   );
 }
