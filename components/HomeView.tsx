@@ -4,11 +4,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import AlbumBrowser from "@/components/AlbumBrowser";
+import LocationList from "@/components/LocationList";
 import PhotoStack from "@/components/PhotoStack";
 import PhotoViewer from "@/components/PhotoViewer";
 import SearchBox from "@/components/SearchBox";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { useSiteData } from "@/lib/store";
+import { supportsWebGL } from "@/lib/webgl";
 import type { Location, Media, SearchHit } from "@/lib/types";
 import type { JumpTarget } from "@/components/MapCanvas";
 
@@ -32,6 +34,12 @@ export default function HomeView({
   const [jump, setJump] = useState<JumpTarget | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [placeOpened, setPlaceOpened] = useState(false);
+  // null = 还没探（只在客户端能探，所以首帧先占位，别让地图在没 WebGL 的设备上构造失败）
+  const [glOk, setGlOk] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    setGlOk(supportsWebGL());
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -79,7 +87,13 @@ export default function HomeView({
 
   return (
     <main className="home">
-      <MapCanvas locations={locations} onSelectLocation={openLocation} jump={jump} />
+      {glOk === null ? (
+        <div className="map-canvas" aria-hidden="true" />
+      ) : glOk ? (
+        <MapCanvas locations={locations} onSelectLocation={openLocation} jump={jump} />
+      ) : (
+        <LocationList locations={locations} onSelect={openLocation} />
+      )}
 
       <div className="topbar">
         <div className="brand">
@@ -87,12 +101,15 @@ export default function HomeView({
           <span className="brand-sub">地图上的照片</span>
         </div>
         <div className="topbar-actions">
-          <button
-            className="ghost-btn"
-            onClick={() => setJump({ lat: 34, lng: 104, zoom: 1.6, nonce: Date.now() })}
-          >
-            回到全球
-          </button>
+          {/* 列表模式下这两个都是空话：没有镜头可回，也没有光点可解释 */}
+          {glOk !== false && (
+            <button
+              className="ghost-btn"
+              onClick={() => setJump({ lat: 34, lng: 104, zoom: 1.6, nonce: Date.now() })}
+            >
+              回到全球
+            </button>
+          )}
           <button className="ghost-btn" onClick={() => setAlbumsOpen(true)}>
             篇章{trips.length ? ` · ${trips.length}` : ""}
           </button>
@@ -111,13 +128,15 @@ export default function HomeView({
 
       <SearchBox locations={locations} onPick={onPick} />
 
-      <div className="map-legend">
-        <div>
-          <span className="legend-dot" />
-          光点越亮越大 = 那里拍得越多
+      {glOk !== false && (
+        <div className="map-legend">
+          <div>
+            <span className="legend-dot" />
+            光点越亮越大 = 那里拍得越多
+          </div>
+          <div>放大到城市级别，光点会散成一枚枚图钉</div>
         </div>
-        <div>放大到城市级别，光点会散成一枚枚图钉</div>
-      </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
 

@@ -11,13 +11,13 @@
 | 项 | 状态 |
 |---|---|
 | 需求文档 | 完成（[docs/](docs/)，6 份） |
-| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑，瓦片走同域反代+缓存，缓存有上限与 LRU 淘汰）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**篇章/位置分享链接**（带预览卡片）、错误与加载兜底页、**五套配色**（界面和底图一起换；访客可自选，后台可定默认）、关于页 |
+| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑，瓦片走同域反代+缓存，缓存有上限与 LRU 淘汰）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**篇章/位置分享链接**（带预览卡片）、错误与加载兜底页、**无 WebGL 时自动切成位置列表**、**五套配色**（界面和底图一起换；访客可自选，后台可定默认）、关于页 |
 | 后端数据链路 | **已打通** —— 上传落盘 → 元数据解析 → 派生文件 → 位置归属 → 地图渲染；SQLite + 任务队列 + 口令后台 + 手动补位置 + **上传时批量标位置**（地图点选 / 搜地名 / 输入坐标，可选只标这批第一个；手动坐标不被 EXIF 覆盖）；**大文件分片上传**（8MB 一片，单文件上限 2GB） |
 | 视频管线 | **已打通** —— ffprobe 读 ISO-6709 坐标与拍摄时间、ffmpeg 抽封面帧、转 720p H.264（faststart）、文件接口支持 Range 供拖进度条、查看器内嵌播放器 |
 | 备份与恢复 | **已打通** —— `VACUUM INTO` 一致性快照 + tar.gz 打包（库+媒体+manifest），能从快照完整还原并做完整性校验（行数 + 抽样字节哈希）；CLI 与后台按钮都有，后台还能逐份删除旧快照（拒删最后一份）；已在本地跑过真实还原演练。**链路本身有健康度**：`backups/.health.json` 记最后一次成功备份/推送，后台显示"多久以前"，`npm run backup:health` 会去目标端实地数副本，部署脚本第一步就查它 |
 | 异地同步 | **已打通** —— 把快照推到机器之外（移动硬盘/NAS 目录、rsync/SSH 到另一台机器、Cloudflare R2），目标端保留最近 N 份并自动清旧；后台有"立即同步"按钮，也可挂定时任务 |
 | 地理编码（高德） | **已打通** —— 地名搜索走高德 `place/text`，位置命名走 `place/around`，结果全部从 GCJ-02 转成 WGS84 后入库并缓存；转换算法逐点对照高德官方接口，误差 0.02–2.2 米 |
-| 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（健康度→备份→重建→换容器→等健康→自检）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
+| 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（健康度→备份→重建→换容器→等健康→自检→预热瓦片）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
 | 对外防护 | **已收紧** —— 登录连错 8 次锁 15 分钟、地理编码 60 次/分、上传会话 30 个/时（`lib/server/ratelimit.ts`）；生产 cookie 带 `Secure`；应用层就发 CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy 并关掉 `X-Powered-By`；原图与 `original.*` 一律不对外的同时派生图带 `noindex` |
 | 未做 | 视频 1080p 可选档；高德 key 的 IP 白名单（要有 VPS 出口 IP）；R2 异地的端到端验证（缺真实密钥） |
 
@@ -34,6 +34,8 @@ npm run backup:list                # 列出快照；单份校验见 scripts/back
 npm run sync:check                 # 看异地同步的目标配置对不对
 npm run sync                       # 把已有快照推到异地
 npm run backup:auto                # 先建快照再推送（挂定时任务用这个）
+npm run backup:health              # 备份链路健康度：本机有快照 / 包能读 / 异地有副本
+npm run tiles:prewarm              # 把已拍过地点的瓦片提前抓进服务端缓存（需要实例在跑）
 ```
 
 视频管线依赖系统的 `ffmpeg` / `ffprobe`（`brew install ffmpeg`）；未安装时照片链路不受影响，视频任务会失败并保留原文件，装好后从后台重试即可。
@@ -118,8 +120,9 @@ node scripts/deploy-check.mjs https://你的域名   # 逐条自检：页面/接
 - **迁移自动跑**：容器启动时 `docker-entrypoint.sh` 先按 `lib/db/migrations/*.sql` 补齐表结构再起服务，只做增量，重复跑安全
 - **备份链路要有证明**：`npm run backup:health` 检查"本机有快照 + 包能读出 manifest + 异地目录真有副本"，后台两节也会显示"最近一次成功是多久前"和瓦片缓存占用。`deploy-upgrade.sh` 第一步就跑这个检查，不健康会拒绝继续升级
 - **瓦片缓存有上限**：`TILE_CACHE_MAX_MB`（默认 256MB），超了按最久没用淘汰，不会把放着照片的那块盘吃光
+- **第一个访客不该等回源**：`npm run tiles:prewarm` 从库里取出有作品的坐标，按 z6–z12（z10 以上带旁边一圈）经自己的 `/tiles` 端点抓一遍写进缓存，预算 `--max=300` 片 / `--max-mb=120`，宁可少热几片也不冲掉已有的热瓦片。本机实跑 210 片 / 22.3MB / 零失败
 - **`SESSION_SECRET` 必须填**：生产环境没有它（或短于 16 字符）时后台整体停用，公开页面照常；登录框会直接说明原因
-- **以后升级一条命令**：`./scripts/deploy-upgrade.sh https://你的域名`（先查备份健康度 → 备份并推异地 → 拉代码 → 重建 → 换容器 → 等健康 → 自检）
+- **以后升级一条命令**：`./scripts/deploy-upgrade.sh https://你的域名`（查备份健康度 → 备份并推异地 → 拉代码 → 重建 → 换容器 → 等健康 → 自检 → 预热瓦片；最后一步失败只提示，不碰数据）
 - **第一次上线请真跑一次恢复演练**：`node scripts/backup.mjs restore backups/backup-xxx.tar.gz --into /tmp/drill`，核对完再删掉那个目录。没演练过的备份只是占磁盘的文件
 - 国内机器构建时 `apt` 装 ffmpeg 走阿里云源（compose 里默认填好）；海外 VPS 想省时间可 `docker compose build --build-arg DEBIAN_MIRROR=deb.debian.org`
 - 高德 key 上线后去控制台配 **IP 白名单**（只放行 VPS 出口 IP），防止配额被盗刷
@@ -150,6 +153,7 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 ## 现在能看什么
 
 - **地图首页** —— 深色底图 + 发光光点。缩得越远，一个光点代表的地方越多、越亮越大；放大到城市级别（z6），光点散成一枚枚带数字的图钉。底图叠了 OSM 矢量瓦片：z4 省界 → z7 市界 → z9.5 区县界 → 水系/路网 → z12.5 路名 → z13.5 建筑，可放大到 z16，标注中文优先；瓦片取不到时自动退回只有世界轮廓的老底图
+- **没有 WebGL 也能看**：浏览器用不了 WebGL（老机器、被禁用、某些内置浏览器）时，首页自动切成**列表模式**——一句说明 + 你拍过的位置卡片（封面、作品数），点卡片照样开这一处的作品，另有"按时间看全部作品"的入口；地图才有的图例和"回到全球"会一起收掉
 - **牌堆** —— 点一个位置，只有 1 个作品直接全屏；有多个则叠成一摞，点最上面那张展开
 - **全屏查看器** —— **左边文字、右边照片**：左栏显示标题、日期与站长写的感想（保留换行分段），窄屏自动改成照片在上、文字在下。左右滑动/方向键切换，底部缩略图条跳转，视频显示时长角标。默认显示派生大图（长边 1600）并带"查看原图 · X MB"按钮：点了才去取**全尺寸但剥掉 EXIF** 的原图（`/api/media/:id/original`，重编码为 WebP，不含 GPS / 拍摄时间 / 设备信息）；图片按自身比例居中显示，竖屏照片不再被裁成横屏
 - **地点搜索** —— 输入地名，地图飞过去。候选来自高德（国内景点/地标/店铺基本都能搜到）+ 你自己拍过的位置（排最前）。命中你拍过的地方会直接打开那叠照片
@@ -187,6 +191,7 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 | [scripts/backup.mjs](scripts/backup.mjs) | 快照的建 / 列 / 校验 / 还原（`node scripts/backup.mjs restore <备份名或路径> --into <目录>`） |
 | [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送（成功/失败都记进 `backups/.health.json`） |
 | [scripts/backup-health.mjs](scripts/backup-health.mjs) | 备份链路健康度：本机有快照、包能读出 manifest、异地目录真有副本。`npm run backup:health`，非 0 退出就不该继续升级 |
+| [scripts/prewarm-tiles.mjs](scripts/prewarm-tiles.mjs) | 瓦片预热：按库里已有作品的坐标算出 XYZ，经站点自己的 `/tiles` 端点抓进服务端缓存。`npm run tiles:prewarm`，可选 `http://127.0.0.1:3000 --zooms=6-12 --max=300`；升级脚本最后一步会自动跑 |
 | [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这轮的回归：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口（纯本地，不联网） |
 | [scripts/clean-mock.mjs](scripts/clean-mock.mjs) | 清掉 mock 占位数据（按 `data/mock/*.json` 里的确切 id 删，不碰真上传的）；`--dry` 先看会删什么 |
 | [scripts/test-coords.mjs](scripts/test-coords.mjs) | 拿高德官方坐标转换接口当基准，逐点校验本地 GCJ-02 ↔ WGS84 实现 |

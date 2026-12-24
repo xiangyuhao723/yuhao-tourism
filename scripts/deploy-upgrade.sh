@@ -14,7 +14,7 @@ if [ -z "$SITE_URL" ]; then
   exit 2
 fi
 
-echo "== 1/6 备份链路健康度（不健康就先别升级）"
+echo "== 1/7 备份链路健康度（不健康就先别升级）"
 # 本机有快照 + 包能读出 manifest + 异地真有副本，三件都过才继续。
 # 备份坏了还去重建容器，等于把唯一的回滚点也赌掉。
 docker compose exec -T web node scripts/backup-health.mjs || {
@@ -23,19 +23,19 @@ docker compose exec -T web node scripts/backup-health.mjs || {
   exit 1
 }
 
-echo "== 2/6 升级前备份，并推一份到异地"
+echo "== 2/7 升级前备份，并推一份到异地"
 docker compose exec -T web npm run backup:predeploy
 
-echo "== 3/6 拉新代码"
+echo "== 3/7 拉新代码"
 git pull --ff-only
 
-echo "== 4/6 重建镜像（迁移在应用启动时自动做，只做增量）"
+echo "== 4/7 重建镜像（迁移在应用启动时自动做，只做增量）"
 docker compose build
 
-echo "== 5/6 换容器"
+echo "== 5/7 换容器"
 docker compose up -d
 
-echo "== 6/6 等健康 + 自检"
+echo "== 6/7 等健康 + 自检"
 cid=$(docker compose ps -q web)
 for i in $(seq 1 30); do
   state=$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo starting)
@@ -43,3 +43,8 @@ for i in $(seq 1 30); do
   sleep 2
 done
 node scripts/deploy-check.mjs "$SITE_URL"
+
+echo "== 7/7 预热已拍过地点的瓦片（失败不算升级失败）"
+# 走实例自己的 /tiles：缓存里有的直接命中，缺的回源一次。
+# 这一步只是让新地点第一次打开不白等，挂了不影响数据。
+docker compose exec -T web node scripts/prewarm-tiles.mjs || echo "  ! 预热没跑成，可稍后手工：docker compose exec web npm run tiles:prewarm"

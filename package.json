@@ -9,6 +9,7 @@
     "seed": "node scripts/seed.mjs",
     "migrate": "node scripts/migrate.mjs",
     "glyphs": "node scripts/fetch-glyphs.mjs",
+    "tiles:prewarm": "node scripts/prewarm-tiles.mjs",
     "backup": "node scripts/backup.mjs create",
     "backup:list": "node scripts/backup.mjs list",
     "passkey": "node scripts/passkey.mjs",
