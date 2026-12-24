@@ -42,6 +42,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
   const range = req.headers.get("range");
   const m = range?.match(/^bytes=(\d*)-(\d*)$/);
 
+  // 别让搜索引擎把原图索引走（文件名里有媒体 id，猜不到但抓得到）
+  const noIndex = { "X-Robots-Tag": "noindex, nofollow" };
+
   if (m) {
     const start = m[1] ? parseInt(m[1], 10) : 0;
     const end = m[2] ? Math.min(parseInt(m[2], 10), info.size - 1) : info.size - 1;
@@ -60,6 +63,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
         "Content-Range": `bytes ${start}-${end}/${info.size}`,
         "Accept-Ranges": "bytes",
         "Cache-Control": "public, max-age=31536000, immutable",
+        ...noIndex,
       },
     });
   }
@@ -71,6 +75,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
       "Content-Length": String(info.size),
       "Accept-Ranges": "bytes",
       "Cache-Control": "public, max-age=31536000, immutable",
+      ...noIndex,
     },
   });
 }

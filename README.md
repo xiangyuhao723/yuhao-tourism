@@ -11,13 +11,15 @@
 | 项 | 状态 |
 |---|---|
 | 需求文档 | 完成（[docs/](docs/)，6 份） |
-| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**五套配色**（界面和底图一起换；访客可自选，后台可定默认） |
+| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑，瓦片走同域反代+缓存）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**篇章/位置分享链接**（带预览卡片）、**五套配色**（界面和底图一起换；访客可自选，后台可定默认）、关于页 |
 | 后端数据链路 | **已打通** —— 上传落盘 → 元数据解析 → 派生文件 → 位置归属 → 地图渲染；SQLite + 任务队列 + 口令后台 + 手动补位置 + **上传时批量标位置**（地图点选 / 搜地名 / 输入坐标，可选只标这批第一个；手动坐标不被 EXIF 覆盖）；**大文件分片上传**（8MB 一片，单文件上限 2GB） |
 | 视频管线 | **已打通** —— ffprobe 读 ISO-6709 坐标与拍摄时间、ffmpeg 抽封面帧、转 720p H.264（faststart）、文件接口支持 Range 供拖进度条、查看器内嵌播放器 |
 | 备份与恢复 | **已打通** —— `VACUUM INTO` 一致性快照 + tar.gz 打包（库+媒体+manifest），能从快照完整还原并做完整性校验（行数 + 抽样字节哈希）；CLI 与后台按钮都有，后台还能逐份删除旧快照（拒删最后一份）；已在本地跑过真实还原演练 |
 | 异地同步 | **已打通** —— 把快照推到机器之外（移动硬盘/NAS 目录、rsync/SSH 到另一台机器、Cloudflare R2），目标端保留最近 N 份并自动清旧；后台有"立即同步"按钮，也可挂定时任务 |
 | 地理编码（高德） | **已打通** —— 地名搜索走高德 `place/text`，位置命名走 `place/around`，结果全部从 GCJ-02 转成 WGS84 后入库并缓存；转换算法逐点对照高德官方接口，误差 0.02–2.2 米 |
-| 未做 | 视频 1080p 可选档 |
+| 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（备份→重建→换容器→等健康→自检）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
+| 对外防护 | **已收紧** —— 登录连错 8 次锁 15 分钟、地理编码 60 次/分、上传会话 30 个/时（`lib/server/ratelimit.ts`）；生产 cookie 带 `Secure`；应用层就发 CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy 并关掉 `X-Powered-By`；原图与 `original.*` 一律不对外的同时派生图带 `noindex` |
+| 未做 | 视频 1080p 可选档；高德 key 的 IP 白名单（要有 VPS 出口 IP）；R2 异地的端到端验证（缺真实密钥） |
 
 ## 启动
 
@@ -84,6 +86,8 @@ npm run passkey -- --into ~/Documents/yuhao-backup-passphrase   # 生成口令�
 0 3 * * * cd /path/to/yuhao_tourism && /usr/local/bin/npm run backup:auto >> data/runtime/sync.log 2>&1
 ```
 
+> 用下面的 Docker 部署时**不用配 cron**：compose 里的 `backup` 服务就是那个定时器，间隔由 `BACKUP_INTERVAL_SECONDS` 控制（默认 6 小时）。
+
 出事了怎么用异地副本还原（不需要本机还有备份）：
 
 ```bash
@@ -96,6 +100,27 @@ node scripts/backup.mjs restore /path/to/backup-xxx.tar.gz.enc --into data/runti
 ```
 
 > R2 那条路目前只跑通了代码路径，没有你的真实密钥，所以没做过端到端验证；`npm run sync:check` 会先检查 `aws` 客户端和配置齐不齐。`dir` 和 `rsync` 两种已经实测通过（含从异地副本还原的完整演练）。
+
+## 上线部署（Docker）
+
+三个容器：`web`（站点）+ `backup`（循环快照与异地推送）+ `caddy`（自动 HTTPS）。数据全在命名卷 `yh-data` 里（`app.db` / `media/` / `uploads/` / `backups/` / `tiles/`），换镜像不动卷。
+
+```bash
+git clone <你的仓库> && cd yuhao_tourism
+cp .env.production.example .env.production      # 填口令、SESSION_SECRET、域名、高德 key、异地目标
+mkdir -p secrets && npm run passkey -- --into secrets/backup-passphrase   # 快照加密口令（记得另存一份到密码管理器）
+docker compose up -d --build
+node scripts/deploy-check.mjs https://你的域名   # 逐条自检：页面/接口/分享页/robots/sitemap/瓦片/安全头
+```
+
+要点：
+
+- **迁移自动跑**：容器启动时 `docker-entrypoint.sh` 先按 `lib/db/migrations/*.sql` 补齐表结构再起服务，只做增量，重复跑安全
+- **`SESSION_SECRET` 必须填**：生产环境没有它（或短于 16 字符）时后台整体停用，公开页面照常；登录框会直接说明原因
+- **以后升级一条命令**：`./scripts/deploy-upgrade.sh https://你的域名`（先备份并推异地 → 拉代码 → 重建 → 换容器 → 等健康 → 自检）
+- **第一次上线请真跑一次恢复演练**：`node scripts/backup.mjs restore backups/backup-xxx.tar.gz --into /tmp/drill`，核对完再删掉那个目录。没演练过的备份只是占磁盘的文件
+- 国内机器构建时 `apt` 装 ffmpeg 走阿里云源（compose 里默认填好）；海外 VPS 想省时间可 `docker compose build --build-arg DEBIAN_MIRROR=deb.debian.org`
+- 高德 key 上线后去控制台配 **IP 白名单**（只放行 VPS 出口 IP），防止配额被盗刷
 
 ## 地理编码（高德）怎么配
 
@@ -133,6 +158,9 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 - **删除作品** —— 同一行右侧的"删除"按钮（编辑浮层底部同样有），两段式确认（点一次变成"确认删除?"，五秒内再点才真删，超时自动取消）。服务端会**先自动打一份快照**再删：数据库记录、原图与全部派生文件一起清掉，该位置的作品数和封面重算，还在排队的处理任务一并取消；快照打不出来时直接拒绝删除。想找回误删的作品，用那份 `pre-delete` 快照 `restore` 即可
 - **备份与恢复** —— 后台"备份与恢复"区点一下即打快照，可逐份"校验"（只读核对，不动现有数据），也可逐份**删除**（两段式确认；服务端只认 `backups/` 下合法命名的文件，并且**拒绝删掉仅剩的最后一份**——先做一次新备份再清旧的）。列表头部会显示"共 N 份 · 占磁盘 X MB"，因为快照 = 那一刻数据库 + 原图 + 派生图的完整副本，攒久了很吃磁盘（本机没有自动清旧，自动 keep-N 只在异地目标端做）。也可 `npm run backup` / `scripts/backup.mjs restore --into <目录>` 还原
 - **配色** —— 五套主题（**琥珀夜** / **纸白** / **青瓷** / **暮山** / **靛蓝**），**界面和底图一起换**，不是只换按钮颜色：纸白那套是浅色底图（浅米陆地、淡蓝海、浅路网深字），其余几套深色底图各换个色相。顶栏右上角的切换器随时换，选完这台设备就记住了（换的时候镜头位置不动）；后台「外观」一节能定**站点默认**，只影响没自己选过的访客
+- **分享链接** —— 每个篇章一个 `/t/<id>`，每个位置一个 `/p/<id>`：打开就落在首页 + 对应那篇/那个位置（篇章面板或牌堆），不用对方自己去找。篇章标题旁、牌堆标题行各有一个「复制链接」。这两个页面在服务端就写好 `<title>` 与 Open Graph 标签（标题、简介、作品数、封面图），所以发到微信 / 微博 / X 会渲染成一张带图的卡片；私密作品不进卡片、也不计进数
+- **关于页 `/about`** —— 站长是谁、这站怎么玩、库里现在有多少地点/篇章/照片/视频；数字与地图上看见的一致（私密不算，没有公开作品的位置不算）。顶栏与时间线页都有入口
+- **能被搜到** —— `robots.txt`、`sitemap.xml`（含每个篇章与位置）、Web App Manifest（可加到手机桌面）、站点图标；`/api/*` 与 `/admin` 不让爬，派生图带 `X-Robots-Tag: noindex`
 - **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配
 
 ## 文档索引
@@ -186,7 +214,7 @@ python3 scripts/check-exif.py ~/Downloads/某次旅行
 | 单张原图（docs/05 Q8） | **已实现**：查看器里的"查看原图"按钮走 `/api/media/:id/original`，把 `original` 全尺寸重编码成 WebP（q90）返回，**只给像素不给元数据** —— 原图里的 GPS、拍摄时间、设备型号、原始文件名不会流到访客手上；私密作品与视频不开放。`/api/file/*` 依旧硬挡 `original.*`，原文件从不直接对外 | 没做"下载原图"按钮（浏览器右键即可）；若以后要让访客下载，考虑加水印或改成一次性签名链接 |
 | 备份与恢复 | **已实现**（见上"备份与恢复"） | — |
 | 异地同步 | **已实现**：dir / rsync / R2 三种目标，保留最近 N 份并清旧；R2 走官方 aws 客户端 | R2 那条路缺真实密钥，还没端到端验证过；拿到 key 后 `npm run sync:check` 先看配置 |
-| 底图只用 Natural Earth 轮廓（docs 已更新） | **已实现**：叠 OpenStreetMap 矢量瓦片精细层（`tiles.openfreemap.org`，无 key），区划/水系/路网/建筑/中文地名，最大缩放 z12 → z16；字形自托管（`npm run glyphs`） | 上线时把瓦片改成与站点同域反代 + 缓存：EasyPrivacy 拦截列表里有 `||tiles.openfreemap.org/planet`，装了广告拦截的访客看不到精细层（只退化、不白屏）；改地址只需换 `lib/mapstyle.ts` 的 `OSM_TILES` |
+| 底图只用 Natural Earth 轮廓（docs 已更新） | **已实现**：叠 OpenStreetMap 矢量瓦片精细层（OpenFreeMap 托管，无 key），区划/水系/路网/建筑/中文地名，最大缩放 z12 → z16；字形自托管（`npm run glyphs`）。**瓦片已改同域反代 + 磁盘缓存**（`/tiles/{z}/{x}/{y}.pbf` → `lib/server/tiles.ts`），不再直连 `tiles.openfreemap.org` | 装了广告拦截的访客不会再丢精细层（EasyPrivacy 有 `||tiles.openfreemap.org/planet`）；缓存目录 `TILE_CACHE_DIR` 在数据卷里，换底图时清掉即可 |
 | 后台会话密钥 | **已收紧**：生产环境没有 `SESSION_SECRET`（或短于 16 字符）时后台整体停用，不再用兜底值——兜底值写在公开仓库里等于公开的签名密钥，谁都能伪造后台 cookie | 部署到 VPS 时记得设 `SESSION_SECRET`（32 字节随机十六进制串）；没设时登录框会直接告诉你原因，公开页面照常 |
 | 站长可删除作品（docs/01 功能表） | **已实现**：后台每行"删除"按钮，两段式确认；服务端 `DELETE /api/media/:id` 先自动打一份快照再删数据库行与磁盘文件（原图+派生图），并重算该位置的作品数与封面、取消还在排队的处理任务 | 快照打不出来时接口直接拒绝删除；位置被删空时保留位置行（日后重拍还能用），要彻底清位置另说 |
 | 篇章 / 分册（docs/05 Q3 原本写"先不做"） | **已实现**：固定两级 `trips`（篇章）→ `sections`（景点，可选绑一个 `locations` 位置）→ 照片。归属在读取时按四条规则现算（手工景点 > 手工篇章 > 位置自动 > 不归入），库里只有 `media.section_id` / `media.trip_id` 两个可选指针，所以改绑定不用重跑历史数据；接口 `/api/trips`、`/api/sections`、`PATCH /api/media/:id` 带 `tripId/sectionId`；首页「篇章」入口 + 后台篇章管理 | 篇章内不做手工排序（景点按各自最早的照片日期排）；一个位置只能绑一个景点（唯一索引，抢绑会 409）；封面取篇内第一张能显示的照片，没有单独的封面选择 |
