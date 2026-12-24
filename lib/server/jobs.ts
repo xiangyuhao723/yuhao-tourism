@@ -152,8 +152,33 @@ async function processVideo(mediaId: string, placeName?: string): Promise<void> 
 let busy = false;
 let timer: NodeJS.Timeout | null = null;
 
+/**
+ * 把上一次进程被杀时留在 `running` 的任务归回 `pending`。
+ *
+ * 为什么必须做：`claim()` 只捞 `pending`，一条任务标成 `running` 后如果进程在这中间
+ * 重启（升级、OOM、崩溃都算），它就再也没人去捡了——而对应的作品还是 `pending` 状态，
+ * 地图与时间线又都把 `pending` 当可见内容，于是前台留下一个"点得开、但根本没有图"的位置，
+ * 后台一直显示"运行中 1"，不手动重试就永远不好。
+ * 归位是安全的：单进程部署（compose 里只有一个 web），重启后不可能还有别人在跑它；
+ * 重跑一遍也是幂等的——派生文件的 id 是 `f_<媒体id>_<变体>` 配 `INSERT OR REPLACE`，
+ * 落盘路径固定，不会攒出重复行。原文件已删的会在开头就抛错，转成 failed 给你看见。
+ */
+function requeueStale(): number {
+  const info = getDb()
+    .prepare("UPDATE jobs SET status = 'pending', updated_at = ? WHERE status = 'running'")
+    .run(now());
+  return Number(info.changes ?? 0);
+}
+
 export function startWorker(intervalMs = 4000): void {
   if (timer) return;
+  try {
+    const n = requeueStale();
+    if (n) console.log(`[任务队列] 上次退出时有 ${n} 个任务停在 running，已归队重试`);
+  } catch (err) {
+    // 归队失败不能拖垮启动：最坏就是那几个任务停在原地，后台看得到、能手动重试
+    console.error("[任务队列] running 归队失败：", (err as Error).message);
+  }
   timer = setInterval(() => {
     void tick();
   }, intervalMs);

@@ -27,7 +27,8 @@ export default function HomeView({
   initialTripId?: string;
   initialLocationId?: string;
 }) {
-  const { locations, media, byLocation, trips, sections, siteDefault } = useSiteData();
+  const { locations, media, byLocation, trips, sections, siteDefault, error, reload } =
+    useSiteData();
   const [stack, setStack] = useState<{ loc: Location; media: Media[] } | null>(null);
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
   const [albumsOpen, setAlbumsOpen] = useState(Boolean(initialTripId));
@@ -93,6 +94,25 @@ export default function HomeView({
         <MapCanvas locations={locations} onSelectLocation={openLocation} jump={jump} />
       ) : (
         <LocationList locations={locations} onSelect={openLocation} />
+      )}
+
+      {/* 数据没拿到时得说清楚：不然访客看到的是一张没有光点的空地图，
+          跟"站长还没上传照片"长得一模一样，而且它不会自己好 */}
+      {error && (
+        <div className="data-fail" role="alert">
+          <b>没能加载到照片数据</b>
+          <p>
+            {error}。地图上是空的，但这多半只是一时没取到，不代表这里没有照片。
+          </p>
+          <div className="data-fail-actions">
+            <button className="ghost-btn" onClick={reload}>
+              再试一次
+            </button>
+            <Link className="ghost-btn" href="/timeline">
+              按时间看
+            </Link>
+          </div>
+        </div>
       )}
 
       <div className="topbar">

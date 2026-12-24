@@ -14,7 +14,7 @@ const INITIAL_MONTHS = 4;
 const STEP_MONTHS = 4;
 
 export default function TimelinePage() {
-  const { media, locations, siteDefault } = useSiteData();
+  const { media, locations, siteDefault, error, reload } = useSiteData();
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
   const [shown, setShown] = useState(INITIAL_MONTHS);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +75,23 @@ export default function TimelinePage() {
           <ThemeSwitcher siteDefault={siteDefault ?? undefined} />
         </div>
       </div>
+
+      {error && media.length === 0 && (
+        <div className="timeline-fail" role="alert">
+          <b>没能加载到作品数据</b>
+          <p className="muted">
+            {error}。上面那个"共 0 个作品"是这一次没取到，不是这里真的没有。
+          </p>
+          <div className="route-error-actions">
+            <button className="ghost-btn" onClick={reload}>
+              再试一次
+            </button>
+            <Link className="ghost-btn" href="/">
+              回到地图
+            </Link>
+          </div>
+        </div>
+      )}
 
       {months.slice(0, shown).map(([key, list]) => (
         <section key={key}>

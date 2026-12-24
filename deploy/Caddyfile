@@ -20,7 +20,14 @@
 	}
 
 	# /api /tiles /map /font 都由 web 处理，瓦片同域反代与磁盘缓存在应用里做
-	reverse_proxy web:3000
+	#
+	# 转发头在这里**写死**：Caddy 默认对客户端自带的 X-Forwarded-For 是追加真实对端，
+	# 不是覆盖。显式 set 之后上游看到的只有这一个真地址，伪造值进不来
+	# （应用侧 lib/server/ratelimit.ts 也已经改成取最后一段，两层都成立才安全）。
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-For {http.request.remote.ip}
+		header_up X-Real-IP {http.request.remote.ip}
+	}
 
 	log {
 		output stdout

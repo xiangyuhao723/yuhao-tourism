@@ -2652,6 +2652,32 @@ a {
   border-top: 1px solid var(--line);
 }
 
+/* 时间线的数据没取到：正文会是空的，得单独说一句，否则和"还没有作品"分不出来 */
+.timeline-fail {
+  margin: 26px 0 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.timeline-fail b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.timeline-fail p {
+  margin: 8px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.timeline-fail .route-error-actions {
+  justify-content: flex-start;
+}
+
 /* ---------- 列表模式（无 WebGL 时的首页） ---------- */
 
 .place-list {
@@ -2749,4 +2775,45 @@ a {
   .place-list {
     padding-top: 132px;
   }
+}
+
+/* 数据没取到：压在地图中间，比地图与图例高、比 toast 低 */
+.data-fail {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  width: min(420px, calc(100vw - 40px));
+  padding: 20px 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+}
+
+.data-fail b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.data-fail p {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.data-fail-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.data-fail-actions .ghost-btn {
+  text-decoration: none;
 }

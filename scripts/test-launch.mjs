@@ -1,15 +1,17 @@
-// 上线加固这轮的回归测试：瓦片形状校验与缓存淘汰、分享 id 的编码兜底、限流窗口。
+// 上线加固这轮的回归测试：瓦片形状校验与缓存淘汰、分享 id 的编码兜底、限流窗口、客户端 IP 的取法。
 // 用法： node scripts/test-launch.mjs
 //
 // 都是纯本地逻辑（不联网、不碰数据库），临时目录用完即删。
 // 之所以专门写这个：这轮修的三个 bug（瓦片全 404、Worker 相对地址、中文 id 导致分享页 404）
 // 全是"看起来在跑、实际整块功能没通"，只有断言能防止它再被改回去。
+// 后来发现限流那条也是同一类：XFF 取了第一段，而 Caddy 是追加——伪造一个头就能绕开。
+// 下面「客户端 IP 的取法」那一节就是钉住这件事的。
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { cacheFileIn, tilePath, trimCache, listCachedFiles } from "../lib/server/tilecache.ts";
 import { matchId } from "../lib/server/ids.ts";
-import { hit, reset } from "../lib/server/ratelimit.ts";
+import { clientIp, hit, reset } from "../lib/server/ratelimit.ts";
 
 let pass = 0;
 let fail = 0;
@@ -180,6 +182,50 @@ await acheck("窗口过期后重新放行", async () => {
   await new Promise((r) => setTimeout(r, 80));
   assert(hit(key, 1, 40).ok, "窗口过后仍被拒");
   reset(key);
+});
+
+console.log("\n客户端 IP 的取法（取错一段，所有按 IP 的限流都能被一个请求头绕开）");
+
+const req = (headers) => new Request("http://x/", { headers });
+
+check("XFF 取最后一段：那才是反代看到的真实对端", () => {
+  // Caddy 对客户端自带的 XFF 是追加，不是覆盖 → 第一段是攻击者写的
+  const ip = clientIp(req({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }));
+  assert(ip === "203.0.113.9", `取到的是 ${ip}`);
+});
+
+check("每请求换一个伪造前缀，落到的是同一把桶", () => {
+  // 这就是曾经真实存在的洞：伪造值在前，8 次/15 分钟的登录限流等于没有
+  const a = clientIp(req({ "x-forwarded-for": "1.1.1.1, 203.0.113.9" }));
+  const b = clientIp(req({ "x-forwarded-for": "2.2.2.2, 203.0.113.9" }));
+  assert(a === b, `两个伪造前缀分到了不同的桶：${a} / ${b}`);
+});
+
+check("按同一 IP 计满就真拦得住", () => {
+  const real = `spooftest:${Date.now()}`;
+  for (let i = 0; i < 5; i++) {
+    const ip = clientIp(req({ "x-forwarded-for": `${Math.random()}, ${real}` }));
+    assert(hit(`login:${ip}`, 5, 60_000).ok, `第 ${i + 1} 次被误拦`);
+  }
+  const ip = clientIp(req({ "x-forwarded-for": `9.9.9.9, ${real}` }));
+  assert(!hit(`login:${ip}`, 5, 60_000).ok, "第 6 次应该拒——换伪造值不该能续上");
+  reset(`login:${real}`);
+});
+
+check("反代只写一段时也照用那一段", () => {
+  const ip = clientIp(req({ "x-forwarded-for": "203.0.113.10" }));
+  assert(ip === "203.0.113.10", ip);
+});
+
+check("没有 XFF 就退到 x-real-ip", () => {
+  const ip = clientIp(req({ "x-real-ip": "198.51.100.7" }));
+  assert(ip === "198.51.100.7", ip);
+});
+
+check("XFF 是空的 / 什么都没有 → unknown，不抛错", () => {
+  assert(clientIp(req({ "x-forwarded-for": " " })) === "unknown", "空 XFF 应该落 unknown");
+  assert(clientIp(req({ "x-forwarded-for": "1.2.3.4, " })) === "unknown", "尾随逗号应该落 unknown");
+  assert(clientIp(req({})) === "unknown", "没头部应该落 unknown");
 });
 
 console.log(`\n通过 ${pass} · 失败 ${fail}`);

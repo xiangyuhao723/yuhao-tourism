@@ -18,7 +18,7 @@
 | 异地同步 | **已打通** —— 把快照推到机器之外（移动硬盘/NAS 目录、rsync/SSH 到另一台机器、Cloudflare R2），目标端保留最近 N 份并自动清旧；后台有"立即同步"按钮，也可挂定时任务 |
 | 地理编码（高德） | **已打通** —— 地名搜索走高德 `place/text`，位置命名走 `place/around`，结果全部从 GCJ-02 转成 WGS84 后入库并缓存；转换算法逐点对照高德官方接口，误差 0.02–2.2 米 |
 | 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（健康度→备份→重建→换容器→等健康→自检→预热瓦片）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
-| 对外防护 | **已收紧** —— 登录连错 8 次锁 15 分钟、地理编码 60 次/分、上传会话 30 个/时（`lib/server/ratelimit.ts`）；生产 cookie 带 `Secure`；应用层就发 CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy 并关掉 `X-Powered-By`；原图与 `original.*` 一律不对外的同时派生图带 `noindex` |
+| 对外防护 | **已收紧** —— 登录连错 8 次锁 15 分钟、地理编码 60 次/分、上传会话 30 个/时（`lib/server/ratelimit.ts`）；按 IP 计数取的是 `x-forwarded-for` 的**最后**一段（Caddy 对客户端自带的 XFF 是追加，取第一段等于信伪造值），Caddyfile 也把 `X-Forwarded-For` / `X-Real-IP` 写死成真实对端；生产 cookie 带 `Secure`；应用层就发 CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy 并关掉 `X-Powered-By`；原图与 `original.*` 一律不对外的同时派生图带 `noindex` |
 | 未做 | 视频 1080p 可选档；高德 key 的 IP 白名单（要有 VPS 出口 IP）；R2 异地的端到端验证（缺真实密钥） |
 
 ## 启动
@@ -168,6 +168,8 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 - **关于页 `/about`** —— 站长是谁、这站怎么玩、库里现在有多少地点/篇章/照片/视频；数字与地图上看见的一致（私密不算，没有公开作品的位置不算）。顶栏与时间线页都有入口
 - **能被搜到** —— `robots.txt`、`sitemap.xml`（含每个篇章与位置）、Web App Manifest（可加到手机桌面）、站点图标；`/api/*` 与 `/admin` 不让爬，派生图带 `X-Robots-Tag: noindex`
 - **不会白屏**：`error.tsx` / `global-error.tsx` / `loading.tsx` 都在——客户端组件抛错会给一段中文说明加「再试一次 / 去时间线」，服务端还在算时先出骨架屏，根 layout 出错也有一层不依赖样式表的兜底页
+- **也不会静默空着**：`/api/map-data` 取不到（网络断、接口 500、升级那几十秒）时，`useSiteData` 会露出 `error`，首页在地图上压一张「没能加载到照片数据 · 再试一次」，时间线在正文前给同样一句——不然访客看到的是"一张没光点的地图"和"共 0 个作品"，跟真的没内容一模一样
+- **处理任务不会因重启卡死**：worker 启动时把上次被杀时留在 `running` 的任务归回 `pending` 重跑（派生文件行按 `f_<媒体id>_<变体>` 覆盖写，重跑幂等），否则那个位置会永远停在"点得开但没有图"
 - **时间线翻页**：首屏只铺最近 4 个月的缩略图，往下滚继续加载，几百个作品也不会一上来就卡住浏览器
 - **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配。两节底部各有健康度小牌：本机/异地最近一次成功是多久前、目标端有几份、上次失败原因，另加瓦片缓存占了多少盘
 
@@ -192,7 +194,7 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 | [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送（成功/失败都记进 `backups/.health.json`） |
 | [scripts/backup-health.mjs](scripts/backup-health.mjs) | 备份链路健康度：本机有快照、包能读出 manifest、异地目录真有副本。`npm run backup:health`，非 0 退出就不该继续升级 |
 | [scripts/prewarm-tiles.mjs](scripts/prewarm-tiles.mjs) | 瓦片预热：按库里已有作品的坐标算出 XYZ，经站点自己的 `/tiles` 端点抓进服务端缓存。`npm run tiles:prewarm`，可选 `http://127.0.0.1:3000 --zooms=6-12 --max=300`；升级脚本最后一步会自动跑 |
-| [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这轮的回归：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口（纯本地，不联网） |
+| [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这轮的回归（22 项，纯本地）：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口、**客户端 IP 的取法**（伪造 XFF 前缀必须落到同一把桶） |
 | [scripts/clean-mock.mjs](scripts/clean-mock.mjs) | 清掉 mock 占位数据（按 `data/mock/*.json` 里的确切 id 删，不碰真上传的）；`--dry` 先看会删什么 |
 | [scripts/test-coords.mjs](scripts/test-coords.mjs) | 拿高德官方坐标转换接口当基准，逐点校验本地 GCJ-02 ↔ WGS84 实现 |
 | [scripts/test-amap.mjs](scripts/test-amap.mjs) | 高德接入的回归测试：接口通不通、坐标转没转、命名干不干净、缓存命中率（需 dev server 在跑） |
