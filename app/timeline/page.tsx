@@ -14,7 +14,7 @@ const INITIAL_MONTHS = 4;
 const STEP_MONTHS = 4;
 
 export default function TimelinePage() {
-  const { media, locations, siteDefault, error, reload } = useSiteData();
+  const { media, mediaTotal, truncated, locations, siteDefault, error, reload } = useSiteData();
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
   const [shown, setShown] = useState(INITIAL_MONTHS);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -60,7 +60,7 @@ export default function TimelinePage() {
       <div className="timeline-head">
         <div>
           <h1>时间线</h1>
-          <p>共 {media.length} 个作品，按拍摄时间排列</p>
+          <p>共 {mediaTotal || media.length} 个作品，按拍摄时间排列</p>
         </div>
         <div className="topbar-actions">
           <Link className="ghost-btn" href="/">
@@ -118,6 +118,13 @@ export default function TimelinePage() {
       {months.length > shown && (
         <div ref={sentinelRef} className="timeline-more">
           往下滚继续加载 · 还有 {months.length - shown} 个月
+        </div>
+      )}
+
+      {/* 被 /api/map-data 的上限截断过就得说明：不然"共 N 个作品"是个假数 */}
+      {truncated && (
+        <div className="timeline-more">
+          这里列出了最近 {media.length} 个作品 · 更早的 {Math.max(0, mediaTotal - media.length)} 个暂未列出
         </div>
       )}
 

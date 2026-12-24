@@ -4,7 +4,7 @@ import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { SITE } from "@/lib/site";
 import { locationsForMap } from "@/lib/server/locations";
 import { listTrips } from "@/lib/server/albums";
-import { listMedia } from "@/lib/server/media";
+import { countVisibleMedia } from "@/lib/server/media";
 import { defaultTheme } from "@/lib/server/settings";
 
 /**
@@ -17,14 +17,11 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage() {
-  // 数字与地图上看得见的一致：私密作品不计数，没有公开作品的位置也不算
+  // 数字与地图上看得见的一致：私密作品不计数，没有公开作品的位置也不算。
+  // 用 COUNT 而不是"取一批回来数长度"——后者一旦被上限截住，这页就会长期说一个假数
   const locations = locationsForMap();
   const trips = listTrips();
-  const media = listMedia({ limit: 5000 }).filter(
-    (m) => m.visibility !== "private" && (m.status === "ready" || m.status === "pending"),
-  );
-  const photos = media.filter((m) => m.kind === "photo").length;
-  const videos = media.length - photos;
+  const { photos, videos } = countVisibleMedia();
 
   return (
     <main className="about">

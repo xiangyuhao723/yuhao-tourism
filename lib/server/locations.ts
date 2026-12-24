@@ -211,6 +211,9 @@ export function locationsForMap(opts: { includePrivate?: boolean } = {}): {
 /**
  * 位置对外能看见什么：名字、公开作品数、封面。
  * 私密作品不算数——分享出去的页面不该露出私密照片。
+ *
+ * 这里的 coverPath 只用于分享页的 og:image，所以取 600 宽的 thumb 而不是 1600 的 large：
+ * 爬虫每次预览都抓它，几百 KB 的差值直接变成出站带宽，而 600 宽已过卡片图的最小尺寸。
  */
 export function locationPublicInfo(id: string): { name: string; count: number; coverPath: string | null; lastAt: number | null } | null {
   const db = getDb();
@@ -226,10 +229,10 @@ export function locationPublicInfo(id: string): { name: string; count: number; c
          (SELECT MAX(COALESCE(taken_at, created_at)) FROM media
            WHERE location_id = ? AND visibility != 'private' AND status IN ('ready','pending')) AS last_at,
          (SELECT mf.path FROM media m
-            JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('large','poster','thumb')
+            JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('thumb','poster','large')
            WHERE m.location_id = ? AND m.visibility != 'private' AND m.status IN ('ready','pending')
            ORDER BY (m.kind = 'video') ASC,
-                    CASE mf.variant WHEN 'large' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END ASC,
+                    CASE mf.variant WHEN 'thumb' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END ASC,
                     m.created_at ASC
            LIMIT 1) AS cover_path`,
     )

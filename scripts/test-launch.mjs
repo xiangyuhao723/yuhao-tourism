@@ -1,17 +1,45 @@
-// 上线加固这轮的回归测试：瓦片形状校验与缓存淘汰、分享 id 的编码兜底、限流窗口、客户端 IP 的取法。
+// 上线加固这几轮的回归测试：瓦片形状校验与缓存淘汰、分享 id 的编码兜底、限流窗口、
+// 客户端 IP 的取法、可见性筛在 SQL 里。
 // 用法： node scripts/test-launch.mjs
 //
-// 都是纯本地逻辑（不联网、不碰数据库），临时目录用完即删。
+// 都是纯本地逻辑（不联网），临时目录用完即删；碰数据库只碰自己新建的临时库，
+// 绝不读你 data/runtime 里那份。
 // 之所以专门写这个：这轮修的三个 bug（瓦片全 404、Worker 相对地址、中文 id 导致分享页 404）
 // 全是"看起来在跑、实际整块功能没通"，只有断言能防止它再被改回去。
 // 后来发现限流那条也是同一类：XFF 取了第一段，而 Caddy 是追加——伪造一个头就能绕开。
 // 下面「客户端 IP 的取法」那一节就是钉住这件事的。
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { registerHooks } from "node:module";
 import path from "node:path";
 import { cacheFileIn, tilePath, trimCache, listCachedFiles } from "../lib/server/tilecache.ts";
 import { matchId } from "../lib/server/ids.ts";
 import { clientIp, hit, reset } from "../lib/server/ratelimit.ts";
+
+// 必须在任何模块读到 DATA_DIR 之前设好：lib/db 是在导入时就把目录定下来的
+const tmpData = mkdtempSync(path.join(tmpdir(), "yh-mapdata-test-"));
+process.env.DATA_DIR = tmpData;
+
+/**
+ * 给 node 补一个 Next 早就在做的事：`"../db"` 这种不带扩展名的写法解析到 `../db/index.ts`。
+ * 项目里 lib/server/* 全都写 `from "../db"`，node 的原生 ESM 却要求写全 —— 没有这段，
+ * 这个脚本就没法直接 import 真实的媒体模块，只能在自己的测试里重抄一遍 SQL（那就不是回归了）。
+ */
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (typeof spec === "string" && spec.startsWith(".") && !/\.(ts|tsx|js|mjs|cjs|json)$/.test(spec)) {
+      try {
+        return next(`${spec}/index.ts`, ctx);
+      } catch {
+        return next(`${spec}.ts`, ctx);
+      }
+    }
+    return next(spec, ctx);
+  },
+});
+
+const { getDb } = await import("../lib/db/index.ts");
+const { countVisibleMedia, listMedia } = await import("../lib/server/media.ts");
 
 let pass = 0;
 let fail = 0;
@@ -227,6 +255,61 @@ check("XFF 是空的 / 什么都没有 → unknown，不抛错", () => {
   assert(clientIp(req({ "x-forwarded-for": "1.2.3.4, " })) === "unknown", "尾随逗号应该落 unknown");
   assert(clientIp(req({})) === "unknown", "没头部应该落 unknown");
 });
+
+console.log("\n可见性筛在 SQL 里（先前是取一批回来再 filter，上限会被私密条目占掉）");
+
+const db = getDb();
+const t0 = Date.UTC(2026, 0, 1);
+const day = 86_400_000;
+/** @param {string} id @param {object} o */
+function seedMedia(id, o) {
+  db.prepare(
+    `INSERT INTO media (id, kind, visibility, status, taken_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, o.kind ?? "photo", o.visibility ?? "public", o.status ?? "ready", t0 + o.at * day, t0, t0);
+}
+// 6 个访客该看见的（5 图 + 1 视频，其中 1 个还在排队）+ 5 私密 + 2 失败
+for (let i = 1; i <= 5; i++) seedMedia(`p_${i}`, { at: i });
+seedMedia("v_1", { at: 6, kind: "video" });
+for (let i = 1; i <= 5; i++) seedMedia(`priv_${i}`, { at: 7 + i, visibility: "private" });
+for (let i = 1; i <= 2; i++) seedMedia(`bad_${i}`, { at: 20 + i, status: "failed" });
+db.exec("UPDATE media SET status = 'pending' WHERE id = 'p_3'");
+
+check("countVisibleMedia 只数访客该看见的", () => {
+  const c = countVisibleMedia();
+  assert(c.total === 6, `总数 ${c.total}，应为 6（私密与失败的不算）`);
+  assert(c.photos === 5, `照片数 ${c.photos}，应为 5`);
+  assert(c.videos === 1, `视频数 ${c.videos}，应为 1`);
+});
+
+check("visibleOnly + limit 取满就真是 limit 条公开作品", () => {
+  const rows = listMedia({ visibleOnly: true, limit: 3 });
+  assert(rows.length === 3, `只有 ${rows.length} 条——旧写法先取 3 再筛，私密会把这些名额吃掉`);
+  for (const r of rows) {
+    assert(r.visibility !== "private", `混进私密的 ${r.id}`);
+    assert(r.status === "ready" || r.status === "pending", `混进失败/取消的 ${r.id}`);
+  }
+});
+
+check("不带 visibleOnly 的旧行为仍在（后台要看得见全量）", () => {
+  const all = listMedia({ limit: 100 });
+  assert(all.length === 13, `全量 ${all.length} 条，应为 13`);
+  assert(all.some((m) => m.visibility === "private"), "后台应该看得见私密条目");
+});
+
+check("截断时留下的是最近的，丢的是最旧的", () => {
+  const rows = listMedia({ visibleOnly: true, limit: 3 });
+  const ids = rows.map((r) => r.id);
+  assert(ids[0] === "v_1", `第一条应是最新的 v_1，实际 ${ids[0]}`);
+  assert(!ids.includes("p_1"), "最旧的 p_1 应该被截掉");
+});
+
+check("可见数小于上限时不多不少", () => {
+  const rows = listMedia({ visibleOnly: true, limit: 50 });
+  assert(rows.length === 6, `拿到 ${rows.length} 条，应为 6`);
+});
+
+rmSync(tmpData, { recursive: true, force: true });
 
 console.log(`\n通过 ${pass} · 失败 ${fail}`);
 process.exit(fail ? 1 : 0);

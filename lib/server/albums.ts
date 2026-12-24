@@ -274,9 +274,12 @@ export function tripPublicInfo(tripId: string): TripPublicInfo {
   for (const row of rows) {
     const f = db
       .prepare(
+        // 这一份只喂 og:image：优先 600 宽的 thumb/poster，不要 1600 的 large。
+        // 爬虫抓的是每张分享页，几百 KB 与几十 KB 的差值会直接变成你的出站带宽，
+        // 而 Twitter 的 summary_large_image 只要 ≥300×157 就够；正式的 1200×630 OG 图另计。
         `SELECT path FROM media_files
-          WHERE media_id = ? AND variant IN ('large','poster','thumb')
-          ORDER BY CASE variant WHEN 'large' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END
+          WHERE media_id = ? AND variant IN ('thumb','poster','large')
+          ORDER BY CASE variant WHEN 'thumb' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END
           LIMIT 1`,
       )
       .get(row.id) as { path: string } | undefined;

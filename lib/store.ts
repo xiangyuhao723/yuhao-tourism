@@ -19,6 +19,10 @@ export interface SiteData {
   error: string | null;
   /** 重新拉一次（错误提示里那个「再试一次」用这个） */
   reload: () => void;
+  /** 访客能看见的作品总数，可能大于 media.length（被 /api/map-data 的上限截过） */
+  mediaTotal: number;
+  /** 上面的总数确实被截断了，前台要说一句，别让人以为站点只有这些 */
+  truncated: boolean;
 }
 
 /**
@@ -34,6 +38,8 @@ export function useSiteData(): SiteData {
   const [source] = useState<"api" | "mock">("api");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mediaTotal, setMediaTotal] = useState(0);
+  const [truncated, setTruncated] = useState(false);
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -49,6 +55,8 @@ export function useSiteData(): SiteData {
         if (!d || !Array.isArray(d.locations)) throw new Error("返回的数据不是预期结构");
         setLocations(d.locations);
         setMedia(d.media ?? []);
+        setMediaTotal(typeof d.mediaTotal === "number" ? d.mediaTotal : (d.media ?? []).length);
+        setTruncated(!!d.truncated);
         setTrips(Array.isArray(d.trips) ? d.trips : []);
         setSections(Array.isArray(d.sections) ? d.sections : []);
         setSiteDefault(isThemeId(d.defaultTheme) ? d.defaultTheme : null);
@@ -91,5 +99,7 @@ export function useSiteData(): SiteData {
     loading,
     error,
     reload: () => setNonce((n) => n + 1),
+    mediaTotal,
+    truncated,
   };
 }

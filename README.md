@@ -171,6 +171,8 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 - **也不会静默空着**：`/api/map-data` 取不到（网络断、接口 500、升级那几十秒）时，`useSiteData` 会露出 `error`，首页在地图上压一张「没能加载到照片数据 · 再试一次」，时间线在正文前给同样一句——不然访客看到的是"一张没光点的地图"和"共 0 个作品"，跟真的没内容一模一样
 - **处理任务不会因重启卡死**：worker 启动时把上次被杀时留在 `running` 的任务归回 `pending` 重跑（派生文件行按 `f_<媒体id>_<变体>` 覆盖写，重跑幂等），否则那个位置会永远停在"点得开但没有图"
 - **时间线翻页**：首屏只铺最近 4 个月的缩略图，往下滚继续加载，几百个作品也不会一上来就卡住浏览器
+- **数据带多少是有数的**：`/api/map-data` 一次最多给 `MAP_DATA_LIMIT`（默认 5000）个作品，而且是**先在 SQL 里筛掉私密与处理失败的**再数上限（旧写法先截断后筛，私密会白占名额，攒多了无声少一批公开作品）。真被截断时响应带 `truncated`，时间线头部照旧显示总数、底部写明"这里列出了最近 N 个 · 更早的 M 个暂未列出"，不假装总数就是 N
+- **分享卡片图取 600 宽的缩略图**：`/p/`、`/t/` 的 `og:image` 用 `thumb`（视频用 `poster`）而不是 1600 的 `large`——每张分享页都会被爬虫抓一次，这个差值直接变成出站带宽
 - **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配。两节底部各有健康度小牌：本机/异地最近一次成功是多久前、目标端有几份、上次失败原因，另加瓦片缓存占了多少盘
 
 ## 文档索引
@@ -194,7 +196,7 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 | [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送（成功/失败都记进 `backups/.health.json`） |
 | [scripts/backup-health.mjs](scripts/backup-health.mjs) | 备份链路健康度：本机有快照、包能读出 manifest、异地目录真有副本。`npm run backup:health`，非 0 退出就不该继续升级 |
 | [scripts/prewarm-tiles.mjs](scripts/prewarm-tiles.mjs) | 瓦片预热：按库里已有作品的坐标算出 XYZ，经站点自己的 `/tiles` 端点抓进服务端缓存。`npm run tiles:prewarm`，可选 `http://127.0.0.1:3000 --zooms=6-12 --max=300`；升级脚本最后一步会自动跑 |
-| [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这轮的回归（22 项，纯本地）：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口、**客户端 IP 的取法**（伪造 XFF 前缀必须落到同一把桶） |
+| [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这几轮的回归（27 项，只碰自己新建的临时库）：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口、**客户端 IP 的取法**（伪造 XFF 前缀必须落到同一把桶）、**可见性筛在 SQL 里**（私密不再占数据上限的名额） |
 | [scripts/clean-mock.mjs](scripts/clean-mock.mjs) | 清掉 mock 占位数据（按 `data/mock/*.json` 里的确切 id 删，不碰真上传的）；`--dry` 先看会删什么 |
 | [scripts/test-coords.mjs](scripts/test-coords.mjs) | 拿高德官方坐标转换接口当基准，逐点校验本地 GCJ-02 ↔ WGS84 实现 |
 | [scripts/test-amap.mjs](scripts/test-amap.mjs) | 高德接入的回归测试：接口通不通、坐标转没转、命名干不干净、缓存命中率（需 dev server 在跑） |

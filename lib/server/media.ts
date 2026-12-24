@@ -88,7 +88,24 @@ export function getMedia(id: string): MediaRow | undefined {
   return getDb().prepare("SELECT * FROM media WHERE id = ?").get(id) as MediaRow | undefined;
 }
 
-export function listMedia(opts: { locationId?: string; missingLocation?: boolean; limit?: number } = {}): MediaRow[] {
+/**
+ * 访客在前台该看见的条件：非私密，且已就绪或还在排队。
+ * 失败/取消的不露出来——否则会出现"点得开但没有图"的位置。
+ */
+const VISIBLE = "visibility != 'private' AND status IN ('ready','pending')";
+
+export interface MediaQuery {
+  locationId?: string;
+  missingLocation?: boolean;
+  /**
+   * 只取前台可见的。**必须筛在 SQL 里**：拿一批回来再 filter 的话，上限被私密和
+   * 处理中的条目占掉，返回的条数看着够、实际少了一批公开作品。
+   */
+  visibleOnly?: boolean;
+  limit?: number;
+}
+
+export function listMedia(opts: MediaQuery = {}): MediaRow[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (opts.locationId) {
@@ -99,10 +116,29 @@ export function listMedia(opts: { locationId?: string; missingLocation?: boolean
     where.push("lat IS NULL");
     where.push("visibility != 'private'");
   }
+  if (opts.visibleOnly) where.push(VISIBLE);
   const sql =
     `SELECT * FROM media ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY taken_at DESC, created_at DESC LIMIT ?`;
   params.push(opts.limit ?? 500);
   return getDb().prepare(sql).all(...params) as unknown as MediaRow[];
+}
+
+/**
+ * 访客能看见的作品数。
+ *
+ * 算"这站有多少张照片"必须用它，不能用 listMedia() 的返回长度——后者带 LIMIT，
+ * 攒到上限之后数字会停住不动，页面却仍然说"共 N 个作品"。
+ */
+export function countVisibleMedia(): { total: number; photos: number; videos: number } {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN kind = 'photo' THEN 1 ELSE 0 END) AS photos
+         FROM media WHERE ${VISIBLE}`,
+    )
+    .get() as { total: number | null; photos: number | null } | undefined;
+  const total = Number(row?.total ?? 0);
+  const photos = Number(row?.photos ?? 0);
+  return { total, photos, videos: total - photos };
 }
 
 export function addMediaFile(row: Omit<MediaFileRow, "id"> & { id?: string }): void {
