@@ -14,19 +14,28 @@ if [ -z "$SITE_URL" ]; then
   exit 2
 fi
 
-echo "== 1/5 升级前备份，并推一份到异地"
+echo "== 1/6 备份链路健康度（不健康就先别升级）"
+# 本机有快照 + 包能读出 manifest + 异地真有副本，三件都过才继续。
+# 备份坏了还去重建容器，等于把唯一的回滚点也赌掉。
+docker compose exec -T web node scripts/backup-health.mjs || {
+  echo "备份链路不健康。至少先手工补一份并推到异地再升级："
+  echo "  docker compose exec web npm run backup:predeploy"
+  exit 1
+}
+
+echo "== 2/6 升级前备份，并推一份到异地"
 docker compose exec -T web npm run backup:predeploy
 
-echo "== 2/5 拉新代码"
+echo "== 3/6 拉新代码"
 git pull --ff-only
 
-echo "== 3/5 重建镜像（迁移在应用启动时自动做，只做增量）"
+echo "== 4/6 重建镜像（迁移在应用启动时自动做，只做增量）"
 docker compose build
 
-echo "== 4/5 换容器"
+echo "== 5/6 换容器"
 docker compose up -d
 
-echo "== 5/5 等健康 + 自检"
+echo "== 6/6 等健康 + 自检"
 cid=$(docker compose ps -q web)
 for i in $(seq 1 30); do
   state=$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo starting)

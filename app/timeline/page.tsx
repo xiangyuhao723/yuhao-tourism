@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import PhotoViewer from "@/components/PhotoViewer";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -9,9 +9,15 @@ import { formatDate } from "@/lib/data";
 import { useSiteData } from "@/lib/store";
 import type { Media } from "@/lib/types";
 
+/** 首屏只铺几个月的缩略图，滚到底再补：一次挂几百个 DOM 节点在手机上会明显卡住 */
+const INITIAL_MONTHS = 4;
+const STEP_MONTHS = 4;
+
 export default function TimelinePage() {
   const { media, locations, siteDefault } = useSiteData();
   const [viewer, setViewer] = useState<{ media: Media[]; index: number } | null>(null);
+  const [shown, setShown] = useState(INITIAL_MONTHS);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const nameOf = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations]);
 
@@ -25,6 +31,22 @@ export default function TimelinePage() {
     }
     return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [media]);
+
+  // 哨兵进视野就再多铺几个月（observer 会重挂，因为 shown 变了要重新盯新的底部位置）
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShown((n) => n + STEP_MONTHS);
+        }
+      },
+      { rootMargin: "600px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, months.length]);
 
   const openItem = (m: Media) => {
     const list = media
@@ -54,7 +76,7 @@ export default function TimelinePage() {
         </div>
       </div>
 
-      {months.map(([key, list]) => (
+      {months.slice(0, shown).map(([key, list]) => (
         <section key={key}>
           <h2 className="timeline-month">
             {key.slice(0, 4)} 年 {Number(key.slice(5, 7))} 月 · {list.length} 个
@@ -74,6 +96,13 @@ export default function TimelinePage() {
           </div>
         </section>
       ))}
+
+      {/* 一次铺几百个缩略图，手机上会卡住几百毫秒。先出前几个月，滚到接近底部再补 */}
+      {months.length > shown && (
+        <div ref={sentinelRef} className="timeline-more">
+          往下滚继续加载 · 还有 {months.length - shown} 个月
+        </div>
+      )}
 
       {viewer && (
         <PhotoViewer

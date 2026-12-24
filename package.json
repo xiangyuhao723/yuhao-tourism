@@ -17,10 +17,12 @@
     "test:delete": "node scripts/test-delete.mjs",
     "test:chunk": "node scripts/test-chunk-upload.mjs",
     "test:album": "node scripts/test-albums.mjs",
+    "test:launch": "node scripts/test-launch.mjs",
     "backup:auto": "node scripts/sync.mjs auto",
     "backup:predeploy": "node scripts/backup.mjs create --reason=pre-deploy && node scripts/sync.mjs push",
     "sync": "node scripts/sync.mjs push",
     "sync:check": "node scripts/sync.mjs check",
+    "backup:health": "node scripts/backup-health.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

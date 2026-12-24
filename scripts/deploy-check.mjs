@@ -103,23 +103,34 @@ if (!base.startsWith("https://")) {
   line(true, "HTTPS");
 }
 
-console.log("");
-if (failed) {
-  console.log(`✘ ${failed} 项没通过${warned ? `，另有 ${warned} 项提醒` : ""}`);
-  process.exit(1);
-}
-console.log(`✔ 全部通过${warned ? `（${warned} 项提醒）` : ""}`);
-
-// 顺带把生产 env 的关键项核对一遍（如果在本机跑）
+// 顺带把生产 env 的关键项核对一遍（只在仓库根目录跑得到）。
+// 这段必须排在退出判定**之前**——有硬伤时恰恰最需要知道"SESSION_SECRET 是不是忘了填"。
 try {
   const env = readFileSync(".env.production", "utf8");
-  const need = ["ADMIN_PASSWORD", "SESSION_SECRET", "AMAP_KEY"];
-  const miss = need.filter((k) => !new RegExp(`^${k}=.+$`, "m").test(env));
+  const value = (k) => new RegExp(`^${k}=(.*)$`, "m").exec(env)?.[1]?.trim() ?? "";
+  const miss = [];
+  if (!value("ADMIN_PASSWORD")) miss.push("ADMIN_PASSWORD 没填（后台进不去）");
+  if (value("SESSION_SECRET").length < 16) miss.push("SESSION_SECRET 没填或短于 16 字符（生产环境后台会整体停用）");
+  if (!value("AMAP_KEY")) miss.push("AMAP_KEY 没填（地名搜索会 503）");
+  if (!value("SITE_URL")) miss.push("SITE_URL 没填（分享卡片与 sitemap 里的绝对地址靠它）");
+  if (!value("SYNC_TARGET")) miss.push("SYNC_TARGET 没填（快照没有站外副本）");
   if (miss.length) {
-    console.log(`⚠ .env.production 里这几项是空的或没写：${miss.join("、")}`);
+    warned++;
+    line(false, ".env.production", `（${miss.join("；")}）`);
   } else {
-    console.log("✔ .env.production 的关键项都填了");
+    line(true, ".env.production 关键项都填了");
   }
 } catch {
   /* 不是在部署机上跑，跳过 */
 }
+
+// --strict：把"提醒"也算成不通过（正式验收时用；第一次上线建议用）
+const hardFail = failed + (strict ? warned : 0);
+
+console.log("");
+if (hardFail) {
+  console.log(`✘ ${failed} 项没通过${warned ? `，另有 ${warned} 项提醒${strict ? "（--strict：按不通过算）" : ""}` : ""}`);
+  console.log("  备份链路本身的健康度另跑：node scripts/backup-health.mjs");
+  process.exit(1);
+}
+console.log(`✔ 全部通过${warned ? `（${warned} 项提醒）` : ""}`);

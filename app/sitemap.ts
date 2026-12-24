@@ -12,28 +12,30 @@ import { siteOrigin } from "@/lib/server/origin";
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = await siteOrigin();
-  const now = new Date();
-
   const staticPages: MetadataRoute.Sitemap = [
-    { url: `${origin}/`, lastModified: now, changeFrequency: "weekly", priority: 1 },
-    { url: `${origin}/timeline`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
-    { url: `${origin}/about`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${origin}/`, changeFrequency: "weekly", priority: 1 },
+    { url: `${origin}/timeline`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${origin}/about`, changeFrequency: "monthly", priority: 0.5 },
   ];
 
+  // lastmod 用"这一页里最新一张的时间"，不是"这次请求的时间"——
+  // 全填当前时间等于没填：搜索引擎会当成站点在瞎报，抓取参考价值归零
   const trips = listTrips()
-    .filter((t) => tripPublicInfo(t.id).count > 0)
-    .map((t) => ({
-      url: `${origin}/t/${encodeURIComponent(t.id)}`,
-      lastModified: now,
+    .map((t) => ({ id: t.id, info: tripPublicInfo(t.id) }))
+    .filter((x) => x.info.count > 0)
+    .map((x) => ({
+      url: `${origin}/t/${encodeURIComponent(x.id)}`,
+      lastModified: x.info.lastAt ? new Date(x.info.lastAt) : undefined,
       changeFrequency: "monthly" as const,
       priority: 0.7,
     }));
 
   const places = listLocations()
-    .filter((l) => (locationPublicInfo(l.id)?.count ?? 0) > 0)
-    .map((l) => ({
-      url: `${origin}/p/${encodeURIComponent(l.id)}`,
-      lastModified: now,
+    .map((l) => ({ id: l.id, info: locationPublicInfo(l.id) }))
+    .filter((x) => (x.info?.count ?? 0) > 0)
+    .map((x) => ({
+      url: `${origin}/p/${encodeURIComponent(x.id)}`,
+      lastModified: x.info?.lastAt ? new Date(x.info.lastAt) : undefined,
       changeFrequency: "monthly" as const,
       priority: 0.6,
     }));

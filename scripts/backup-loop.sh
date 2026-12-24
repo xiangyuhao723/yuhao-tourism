@@ -17,5 +17,7 @@ while true; do
   else
     echo "[backup] 这一轮失败，等下一轮再说"
   fi
+  # 顺手报一次健康度：连续好几天没备上时，日志里会连着出现这行，而不是静默
+  node scripts/backup-health.mjs >/dev/null 2>&1 || echo "[backup] ⚠ 备份链路不健康，看一眼：docker compose logs backup"
   sleep "$interval"
 done

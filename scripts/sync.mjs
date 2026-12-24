@@ -6,7 +6,7 @@
 //   node scripts/sync.mjs auto      先新建一份快照，再推上去（适合挂定时任务）
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { createBackup, encryptFile, passphraseFromEnv } from "../lib/server/backup.ts";
+import { createBackup, encryptFile, passphraseFromEnv, recordHealth } from "../lib/server/backup.ts";
 import {
   listRemote,
   syncBackups,
@@ -63,6 +63,23 @@ function encryptHook() {
 
 const [, , cmd, ...rest] = process.argv;
 
+/** 把这次同步的结果记进 backups/.health.json，供后台与部署检查判定"异地到底还在不在更新" */
+function recordSyncResult(res) {
+  recordHealth(
+    DATA_DIR,
+    res.ok
+      ? {
+          lastSyncAt: new Date().toISOString(),
+          lastSyncTarget: res.target,
+          lastSyncPushed: res.pushed.length,
+          lastSyncRemote: res.remote.length,
+          lastSyncError: undefined,
+          lastSyncErrorAt: undefined,
+        }
+      : { lastSyncTarget: res.target, lastSyncError: res.message, lastSyncErrorAt: new Date().toISOString() },
+  );
+}
+
 /** 同时支持 --keep=N 和 --keep N 两种写法 */
 function getArg(name) {
   const eq = rest.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -106,6 +123,7 @@ if (cmd === "check") {
     keep: Number(getArg("keep")) || undefined,
     encrypt: encryptHook(),
   });
+  recordSyncResult(res);
   console.log(`${res.ok ? "✓" : "✗"} ${res.message}`);
   for (const p of res.pushed) console.log(`  + ${p}`);
   for (const p of res.pruned) console.log(`  - ${p}（清理）`);
@@ -115,6 +133,7 @@ if (cmd === "check") {
   const info = await createBackup(DATA_DIR, "cron");
   console.log(`已备份 ${info.name} (${(info.bytes / 1024 / 1024).toFixed(1)}MB)`);
   const res = await syncBackups(DATA_DIR, target, { encrypt: encryptHook() });
+  recordSyncResult(res);
   console.log(`${res.ok ? "✓" : "✗"} ${res.message}`);
   for (const p of res.pushed) console.log(`  + ${p}`);
   for (const p of res.pruned) console.log(`  - ${p}（清理）`);

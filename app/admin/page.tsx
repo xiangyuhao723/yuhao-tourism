@@ -26,7 +26,19 @@ interface StatusResponse {
   trips: Trip[];
   sections: Section[];
   defaultTheme: ThemeId;
+  tiles: { dir: string; files: number; bytes: number; maxBytes: number } | null;
   missingLocation: number;
+}
+
+/** 后端 backups/.health.json 的内容：最后一次成功备份 / 成功推异地 */
+interface SyncHealth {
+  lastLocalAt?: string;
+  lastSyncAt?: string;
+  lastSyncTarget?: string;
+  lastSyncPushed?: number;
+  lastSyncRemote?: number;
+  lastSyncError?: string;
+  lastSyncErrorAt?: string;
 }
 
 interface Backup {
@@ -35,6 +47,25 @@ interface Backup {
   createdAt: string;
   reason: string;
   counts: { media: number; locations: number; files: number };
+}
+
+/** 把"多久以前"说成人话：健康度提示要看的是量级，不是精确到分 */
+function ago(iso?: string): string {
+  if (!iso) return "从没";
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "从没";
+  const h = (Date.now() - t) / 3_600_000;
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} 分钟前`;
+  if (h < 48) return `${Math.round(h)} 小时前`;
+  return `${Math.round(h / 24)} 天前`;
+}
+
+/** 多久以前的健康度判定：超过 warn 小时给"该看一眼"，超过 bad 小时给"红了" */
+function healthAge(iso: string | undefined, badHours: number): "ok" | "bad" {
+  if (!iso) return "bad";
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "bad";
+  return (Date.now() - t) / 3_600_000 > badHours ? "bad" : "ok";
 }
 
 export default function AdminPage() {
@@ -53,6 +84,7 @@ export default function AdminPage() {
   const [verifyResult, setVerifyResult] = useState<Record<string, string>>({});
   const [syncTarget, setSyncTarget] = useState<string | null>(null);
   const [syncKeep, setSyncKeep] = useState(10);
+  const [syncHealth, setSyncHealth] = useState<SyncHealth | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
   const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
@@ -80,6 +112,7 @@ export default function AdminPage() {
     const res = await fetch("/api/admin/sync", { cache: "no-store" });
     if (!res.ok) return;
     const body = await res.json();
+    setSyncHealth(body.health ?? null);
     if (body.configured) {
       setSyncTarget(body.target);
       setSyncKeep(body.keep);
@@ -379,6 +412,7 @@ export default function AdminPage() {
     const body = await res.json();
     setSyncBusy(false);
     setSyncMessage(body.ok ? `✓ ${body.message}` : `✗ ${body.error ?? "同步失败"}`);
+    void loadSync(); // 刷新"上次成功是多久前"
   }
 
   if (authed === null) return <main className="admin">加载中…</main>;
@@ -797,6 +831,22 @@ export default function AdminPage() {
             但删掉之后就没法回滚到那个时间点了。推到机器之外见下一节
           </span>
         </div>
+        {/* 本机快照健康度 + 瓦片缓存占用 */}
+        <div className="health-line">
+          <span className={`health-chip ${healthAge(backups[0]?.createdAt ?? syncHealth?.lastLocalAt, 72) === "bad" ? "is-bad" : "is-ok"}`}>
+            本机最近一次快照：{ago(backups[0]?.createdAt ?? syncHealth?.lastLocalAt)}
+          </span>
+          {data?.tiles ? (
+            <span
+              className={`health-chip ${data.tiles.bytes > data.tiles.maxBytes * 0.9 ? "is-warn" : "is-ok"}`}
+              title={`${data.tiles.dir} · ${data.tiles.files} 个瓦片 · 上限 ${(data.tiles.maxBytes / 1024 / 1024).toFixed(0)}MB`}
+            >
+              瓦片缓存 {(data.tiles.bytes / 1024 / 1024).toFixed(0)}MB / 上限{" "}
+              {(data.tiles.maxBytes / 1024 / 1024).toFixed(0)}MB
+              {data.tiles.bytes > data.tiles.maxBytes * 0.9 ? "（快满了，会自动淘汰最久没用的）" : ""}
+            </span>
+          ) : null}
+        </div>
         {backups.length > 0 && (
           <ul className="admin-list backup-list">
             {backups.map((b) => (
@@ -855,6 +905,33 @@ export default function AdminPage() {
         )}
         {syncMessage && (
           <div className={`verify-result ${syncMessage.startsWith("✓") ? "ok" : "bad"}`}>{syncMessage}</div>
+        )}
+        {/* 健康度：备份没跑和跑坏了外观一样，所以把"最后一次成功"摆到脸上 */}
+        {syncTarget && (
+          <div className="health-line">
+            {syncHealth?.lastSyncAt ? (
+              <span
+                className={`health-chip ${healthAge(syncHealth.lastSyncAt, 168) === "bad" ? "is-bad" : "is-ok"}`}
+              >
+                异地最近一次成功推送：{ago(syncHealth.lastSyncAt)}
+                {syncHealth.lastSyncRemote != null ? ` · 目标端 ${syncHealth.lastSyncRemote} 份` : ""}
+              </span>
+            ) : syncHealth?.lastSyncError ? (
+              <span className="health-chip is-bad" title={syncHealth.lastSyncError}>
+                上次推送失败（{ago(syncHealth.lastSyncErrorAt)}）：{syncHealth.lastSyncError}
+              </span>
+            ) : (
+              // 没记录 ≠ 失败：这台机器可能只是还没跑过（或这套追踪是刚加上的）
+              <span className="health-chip">
+                这台机器上还没有异地推送记录 —— 点一次「立即同步」，成功就会记在这儿
+              </span>
+            )}
+            {syncHealth?.lastSyncAt && syncHealth?.lastSyncError ? (
+              <span className="health-chip is-bad" title={syncHealth.lastSyncError}>
+                但 {ago(syncHealth.lastSyncErrorAt)}那次失败了：{syncHealth.lastSyncError}
+              </span>
+            ) : null}
+          </div>
         )}
       </section>
 

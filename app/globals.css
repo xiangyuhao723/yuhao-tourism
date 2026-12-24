@@ -2508,3 +2508,146 @@ a {
   display: inline-block;
   text-decoration: none;
 }
+
+/* ---------- 路由兜底：出错页与骨架屏 ---------- */
+
+.route-error {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.route-error h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin: 0 0 10px;
+}
+
+.route-error p {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.85;
+}
+
+.route-error-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.route-error-actions .ghost-btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
+/* 骨架屏：形状含糊（几页共用一个），只保证颜色跟着主题 */
+.route-loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--bg);
+}
+
+.route-loading-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-loading-brand {
+  width: 132px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.route-loading-pill {
+  width: 74px;
+  height: 26px;
+  border-radius: 999px;
+}
+
+.route-loading-body {
+  flex: 1;
+  border-radius: 10px;
+}
+
+.route-loading-brand,
+.route-loading-pill,
+.route-loading-body {
+  background: linear-gradient(
+    100deg,
+    var(--raised) 20%,
+    var(--raised-2) 42%,
+    var(--raised) 64%
+  );
+  background-size: 260% 100%;
+  animation: route-loading-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes route-loading-sweep {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-brand,
+  .route-loading-pill,
+  .route-loading-body {
+    animation: none;
+  }
+}
+
+/* ---------- 后台健康度小牌 ---------- */
+
+.health-line {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.health-chip {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.health-chip.is-ok {
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: var(--accent-soft);
+}
+
+.health-chip.is-warn {
+  color: var(--accent-soft);
+}
+
+.health-chip.is-bad {
+  border-color: rgba(var(--bad-rgb), 0.4);
+  color: var(--bad);
+}
+
+/* 时间线"继续往下滚"那条 */
+.timeline-more {
+  margin: 22px 0 0;
+  padding: 14px 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}

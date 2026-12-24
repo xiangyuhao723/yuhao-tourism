@@ -51,6 +51,7 @@ COPY --from=build /app/lib/db/migrations ./lib/db/migrations
 COPY --from=build /app/scripts/sync.mjs ./scripts/sync.mjs
 COPY --from=build /app/scripts/backup.mjs ./scripts/backup.mjs
 COPY --from=build /app/scripts/backup-loop.sh ./scripts/backup-loop.sh
+COPY --from=build /app/scripts/backup-health.mjs ./scripts/backup-health.mjs
 COPY --from=build /app/lib/server/backup.ts ./lib/server/backup.ts
 COPY --from=build /app/lib/server/sync.ts ./lib/server/sync.ts
 COPY --from=build /app/docker-entrypoint.sh ./docker-entrypoint.sh

@@ -61,7 +61,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   return NextResponse.json({ ok: true, locationId, tripId: album?.tripId ?? null, sectionId: album?.sectionId ?? null });
 }
 
-/** 距上次快照不超过这个时间就复用，别连删十张就打十份快照 */
+/** 距上次快照不超过这个时间、且那份快照晚于本作品上传时，才复用它——不然连删十张就打十份快照 */
 const REUSE_BACKUP_WITHIN_MS = 10 * 60 * 1000;
 
 /**
@@ -79,10 +79,12 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   let backup = "";
   try {
     const newest = listBackups(DATA_DIR)[0];
-    const fresh =
-      newest && Date.now() - new Date(newest.createdAt).getTime() < REUSE_BACKUP_WITHIN_MS ? newest : null;
-    if (fresh) {
-      backup = fresh.name;
+    const snapMs = newest ? Date.parse(newest.createdAt) : 0;
+    // 复用有两个条件：够近，**而且必须晚于这个作品传上来的时间**——
+    // 一份早于本次上传的快照里根本没有这个文件，拿它当"回滚点"是假的。
+    const reusable = !!newest && Date.now() - snapMs < REUSE_BACKUP_WITHIN_MS && snapMs >= (media.created_at ?? 0);
+    if (reusable) {
+      backup = newest!.name;
     } else {
       const info = await createBackup(DATA_DIR, "pre-delete");
       backup = info.name;

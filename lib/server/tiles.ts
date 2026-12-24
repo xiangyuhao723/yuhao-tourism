@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "../db";
+import { cacheFileIn, listCachedFiles, tilePath, touchIfStale, trimCache } from "./tilecache";
 
 /**
  * 底图瓦片的同域反代 + 磁盘缓存。
@@ -12,44 +13,45 @@ import { DATA_DIR } from "../db";
  *   3. 瓦片请求与站点同协议同域，访客的 IP 不会直接交给第三方。
  *
  * 缓存目录：TILE_CACHE_DIR（默认在数据目录下的 tiles/），跟照片、数据库同一个卷。
+ * **有容量上限**（`TILE_CACHE_MAX_MB`，默认 256MB）：只增不减的话，访客一多就把磁盘吃光，
+ * 而那台机器上还放着照片。淘汰逻辑（LRU）在 lib/server/tilecache.ts。
  */
 
 export const TILE_CACHE_DIR = process.env.TILE_CACHE_DIR ?? path.join(DATA_DIR, "tiles");
 
+/** 缓存总量上限。填非法值（0、负数、非数字）时退回 256MB，别退成"无限制" */
+export const TILE_CACHE_MAX_BYTES = (() => {
+  const mb = Number(process.env.TILE_CACHE_MAX_MB);
+  return (Number.isFinite(mb) && mb > 0 ? mb : 256) * 1024 * 1024;
+})();
+
+/** 每写这么多次盘才检查一轮容量（磁盘统计不便宜，别每个请求都算） */
+const TRIM_EVERY_WRITES = 32;
+
 /** 上游瓦片源（只由服务端访问） */
 export const TILE_UPSTREAM = "https://tiles.openfreemap.org/planet/latest";
 
-/** 只接受 {z}/{x}/{y}.pbf 这种形状，别的（尤其带 .. 的）一律拒绝 */
-export function tilePath(parts: string[]): { z: number; x: number; y: number } | null {
-  if (parts.length !== 3) return null;
-  const [zs, xs, ys] = parts;
-  if (!/^\d{1,2}$/.test(zs) || !/^\d{1,7}$/.test(xs)) return null;
-  if (!ys.endsWith(".pbf")) return null;
-  // 先去掉后缀再验数字，否则 "12.pbf" 会因为带点被判非法
-  const yn = ys.slice(0, -4);
-  if (!/^\d{1,7}$/.test(yn)) return null;
-  const z = Number(zs);
-  const x = Number(xs);
-  const y = Number(yn);
-  // 缩放级别 0–14，x/y 必须在该级别的范围内
-  if (z < 0 || z > 14) return null;
-  const max = 2 ** z;
-  if (x < 0 || x >= max || y < 0 || y >= max) return null;
-  return { z, x, y };
-}
-
-function cacheFile(z: number, x: number, y: number): string {
-  // z/x/y 分目录存，目录层数浅、文件数多也不会挤在一层
-  return path.join(TILE_CACHE_DIR, String(z), String(x), `${y}.pbf`);
+// 纯文件那部分挪到 tilecache.ts 了（那边能被 node 脚本直接 import 做测试），这里转出去
+export { tilePath, trimCache };
+export function cacheStats(dir = TILE_CACHE_DIR) {
+  const files = listCachedFiles(dir);
+  return {
+    dir,
+    files: files.length,
+    bytes: files.reduce((s, f) => s + f.size, 0),
+    maxBytes: TILE_CACHE_MAX_BYTES,
+  };
 }
 
 /** 同一个瓦片并发来时只回源一次 */
 const inflight = new Map<string, Promise<Buffer | null>>();
+let writesSinceTrim = 0;
 
 export async function fetchTile(z: number, x: number, y: number): Promise<{ body: Buffer; etag: string } | null> {
-  const file = cacheFile(z, x, y);
+  const file = cacheFileIn(TILE_CACHE_DIR, z, x, y);
   try {
     const info = statSync(file);
+    touchIfStale(file, info.mtimeMs);
     return { body: readFileSync(file), etag: `"${info.size}-${Math.round(info.mtimeMs)}"` };
   } catch {
     /* 缓存里没有，往上游要 */
@@ -72,8 +74,13 @@ export async function fetchTile(z: number, x: number, y: number): Promise<{ body
       try {
         mkdirSync(path.dirname(file), { recursive: true });
         writeFileSync(file, body);
+        // 攒够一批再清理，且放到响应之后跑，别拖慢这一次请求
+        if (++writesSinceTrim >= TRIM_EVERY_WRITES) {
+          writesSinceTrim = 0;
+          setImmediate(() => trimCache(TILE_CACHE_DIR, TILE_CACHE_MAX_BYTES));
+        }
       } catch {
-        /* 写不进去（只读盘？）不影响这次请求 */
+        /* 写不进去（只读盘？磁盘满？）不影响这次请求 */
       }
       return body;
     } catch {

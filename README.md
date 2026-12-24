@@ -11,13 +11,13 @@
 | 项 | 状态 |
 |---|---|
 | 需求文档 | 完成（[docs/](docs/)，6 份） |
-| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑，瓦片走同域反代+缓存）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**篇章/位置分享链接**（带预览卡片）、**五套配色**（界面和底图一起换；访客可自选，后台可定默认）、关于页 |
+| 前端 | 可运行 —— 地图首页（OSM 精细底图，放大可见省市区划/路网/建筑，瓦片走同域反代+缓存，缓存有上限与 LRU 淘汰）、光点聚合、图钉散开、牌堆、全屏查看器、地点搜索、时间线、**篇章浏览**（篇章 → 景点 → 照片）、**篇章/位置分享链接**（带预览卡片）、错误与加载兜底页、**五套配色**（界面和底图一起换；访客可自选，后台可定默认）、关于页 |
 | 后端数据链路 | **已打通** —— 上传落盘 → 元数据解析 → 派生文件 → 位置归属 → 地图渲染；SQLite + 任务队列 + 口令后台 + 手动补位置 + **上传时批量标位置**（地图点选 / 搜地名 / 输入坐标，可选只标这批第一个；手动坐标不被 EXIF 覆盖）；**大文件分片上传**（8MB 一片，单文件上限 2GB） |
 | 视频管线 | **已打通** —— ffprobe 读 ISO-6709 坐标与拍摄时间、ffmpeg 抽封面帧、转 720p H.264（faststart）、文件接口支持 Range 供拖进度条、查看器内嵌播放器 |
-| 备份与恢复 | **已打通** —— `VACUUM INTO` 一致性快照 + tar.gz 打包（库+媒体+manifest），能从快照完整还原并做完整性校验（行数 + 抽样字节哈希）；CLI 与后台按钮都有，后台还能逐份删除旧快照（拒删最后一份）；已在本地跑过真实还原演练 |
+| 备份与恢复 | **已打通** —— `VACUUM INTO` 一致性快照 + tar.gz 打包（库+媒体+manifest），能从快照完整还原并做完整性校验（行数 + 抽样字节哈希）；CLI 与后台按钮都有，后台还能逐份删除旧快照（拒删最后一份）；已在本地跑过真实还原演练。**链路本身有健康度**：`backups/.health.json` 记最后一次成功备份/推送，后台显示"多久以前"，`npm run backup:health` 会去目标端实地数副本，部署脚本第一步就查它 |
 | 异地同步 | **已打通** —— 把快照推到机器之外（移动硬盘/NAS 目录、rsync/SSH 到另一台机器、Cloudflare R2），目标端保留最近 N 份并自动清旧；后台有"立即同步"按钮，也可挂定时任务 |
 | 地理编码（高德） | **已打通** —— 地名搜索走高德 `place/text`，位置命名走 `place/around`，结果全部从 GCJ-02 转成 WGS84 后入库并缓存；转换算法逐点对照高德官方接口，误差 0.02–2.2 米 |
-| 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（备份→重建→换容器→等健康→自检）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
+| 上线部署 | **已备好** —— `Dockerfile`（三段构建，运行镜像带 ffmpeg）+ `docker-compose.yml`（web / backup / caddy）+ `deploy/Caddyfile`（自动 HTTPS 与安全头）+ `.env.production.example`；启动自动跑迁移，另有 `scripts/deploy-upgrade.sh`（健康度→备份→重建→换容器→等健康→自检）与 `scripts/deploy-check.mjs`（线上逐条自检）。镜像已在本机 build + 起容器验过 |
 | 对外防护 | **已收紧** —— 登录连错 8 次锁 15 分钟、地理编码 60 次/分、上传会话 30 个/时（`lib/server/ratelimit.ts`）；生产 cookie 带 `Secure`；应用层就发 CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy 并关掉 `X-Powered-By`；原图与 `original.*` 一律不对外的同时派生图带 `noindex` |
 | 未做 | 视频 1080p 可选档；高德 key 的 IP 白名单（要有 VPS 出口 IP）；R2 异地的端到端验证（缺真实密钥） |
 
@@ -116,8 +116,10 @@ node scripts/deploy-check.mjs https://你的域名   # 逐条自检：页面/接
 要点：
 
 - **迁移自动跑**：容器启动时 `docker-entrypoint.sh` 先按 `lib/db/migrations/*.sql` 补齐表结构再起服务，只做增量，重复跑安全
+- **备份链路要有证明**：`npm run backup:health` 检查"本机有快照 + 包能读出 manifest + 异地目录真有副本"，后台两节也会显示"最近一次成功是多久前"和瓦片缓存占用。`deploy-upgrade.sh` 第一步就跑这个检查，不健康会拒绝继续升级
+- **瓦片缓存有上限**：`TILE_CACHE_MAX_MB`（默认 256MB），超了按最久没用淘汰，不会把放着照片的那块盘吃光
 - **`SESSION_SECRET` 必须填**：生产环境没有它（或短于 16 字符）时后台整体停用，公开页面照常；登录框会直接说明原因
-- **以后升级一条命令**：`./scripts/deploy-upgrade.sh https://你的域名`（先备份并推异地 → 拉代码 → 重建 → 换容器 → 等健康 → 自检）
+- **以后升级一条命令**：`./scripts/deploy-upgrade.sh https://你的域名`（先查备份健康度 → 备份并推异地 → 拉代码 → 重建 → 换容器 → 等健康 → 自检）
 - **第一次上线请真跑一次恢复演练**：`node scripts/backup.mjs restore backups/backup-xxx.tar.gz --into /tmp/drill`，核对完再删掉那个目录。没演练过的备份只是占磁盘的文件
 - 国内机器构建时 `apt` 装 ffmpeg 走阿里云源（compose 里默认填好）；海外 VPS 想省时间可 `docker compose build --build-arg DEBIAN_MIRROR=deb.debian.org`
 - 高德 key 上线后去控制台配 **IP 白名单**（只放行 VPS 出口 IP），防止配额被盗刷
@@ -161,7 +163,9 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 - **分享链接** —— 每个篇章一个 `/t/<id>`，每个位置一个 `/p/<id>`：打开就落在首页 + 对应那篇/那个位置（篇章面板或牌堆），不用对方自己去找。篇章标题旁、牌堆标题行各有一个「复制链接」。这两个页面在服务端就写好 `<title>` 与 Open Graph 标签（标题、简介、作品数、封面图），所以发到微信 / 微博 / X 会渲染成一张带图的卡片；私密作品不进卡片、也不计进数
 - **关于页 `/about`** —— 站长是谁、这站怎么玩、库里现在有多少地点/篇章/照片/视频；数字与地图上看见的一致（私密不算，没有公开作品的位置不算）。顶栏与时间线页都有入口
 - **能被搜到** —— `robots.txt`、`sitemap.xml`（含每个篇章与位置）、Web App Manifest（可加到手机桌面）、站点图标；`/api/*` 与 `/admin` 不让爬，派生图带 `X-Robots-Tag: noindex`
-- **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配
+- **不会白屏**：`error.tsx` / `global-error.tsx` / `loading.tsx` 都在——客户端组件抛错会给一段中文说明加「再试一次 / 去时间线」，服务端还在算时先出骨架屏，根 layout 出错也有一层不依赖样式表的兜底页
+- **时间线翻页**：首屏只铺最近 4 个月的缩略图，往下滚继续加载，几百个作品也不会一上来就卡住浏览器
+- **异地同步** —— 后台"异地同步"区点"立即同步"把快照推到机器之外（移动硬盘、另一台服务器或 R2），并按"保留最近 N 份"清旧；未配置时会提示怎么配。两节底部各有健康度小牌：本机/异地最近一次成功是多久前、目标端有几份、上次失败原因，另加瓦片缓存占了多少盘
 
 ## 文档索引
 
@@ -181,7 +185,9 @@ node scripts/test-amap.mjs     # 接口 + 坐标系 + 命名 + 缓存
 | [scripts/check-exif.py](scripts/check-exif.py) | 扫描一个目录，统计有多少文件带 GPS、只有时间、元数据被剥光。零依赖，不用装 exiftool。导入照片前先跑一遍。 |
 | [scripts/gen-mock.mjs](scripts/gen-mock.mjs) | 生成前端版本用的 mock 位置与媒体数据 |
 | [scripts/backup.mjs](scripts/backup.mjs) | 快照的建 / 列 / 校验 / 还原（`node scripts/backup.mjs restore <备份名或路径> --into <目录>`） |
-| [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送 |
+| [scripts/sync.mjs](scripts/sync.mjs) | 异地同步：`check` 看配置、`list` 列目标端、`push` 推送、`auto` 先备份再推送（成功/失败都记进 `backups/.health.json`） |
+| [scripts/backup-health.mjs](scripts/backup-health.mjs) | 备份链路健康度：本机有快照、包能读出 manifest、异地目录真有副本。`npm run backup:health`，非 0 退出就不该继续升级 |
+| [scripts/test-launch.mjs](scripts/test-launch.mjs) | 上线加固这轮的回归：瓦片形状校验与 LRU 淘汰、分享 id 的编码兜底、限流窗口（纯本地，不联网） |
 | [scripts/clean-mock.mjs](scripts/clean-mock.mjs) | 清掉 mock 占位数据（按 `data/mock/*.json` 里的确切 id 删，不碰真上传的）；`--dry` 先看会删什么 |
 | [scripts/test-coords.mjs](scripts/test-coords.mjs) | 拿高德官方坐标转换接口当基准，逐点校验本地 GCJ-02 ↔ WGS84 实现 |
 | [scripts/test-amap.mjs](scripts/test-amap.mjs) | 高德接入的回归测试：接口通不通、坐标转没转、命名干不干净、缓存命中率（需 dev server 在跑） |

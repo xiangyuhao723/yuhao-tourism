@@ -251,13 +251,15 @@ export interface TripPublicInfo {
   count: number;
   coverPath: string | null;
   titles: string[];
+  /** 篇内最新一张的拍摄（或入库）时间，epoch ms；没有作品时 null。给 sitemap 的 lastmod 用 */
+  lastAt: number | null;
 }
 
 export function tripPublicInfo(tripId: string): TripPublicInfo {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT m.id, m.title FROM media m
+      `SELECT m.id, m.title, COALESCE(m.taken_at, m.created_at) AS at FROM media m
         WHERE m.visibility != 'private' AND m.status IN ('ready','pending')
           AND (
             m.trip_id = ?
@@ -266,7 +268,7 @@ export function tripPublicInfo(tripId: string): TripPublicInfo {
           )
         ORDER BY COALESCE(m.taken_at, m.created_at) ASC, m.created_at ASC`,
     )
-    .all(tripId, tripId, tripId) as { id: string; title: string | null }[];
+    .all(tripId, tripId, tripId) as { id: string; title: string | null; at: number | null }[];
 
   let coverPath: string | null = null;
   for (const row of rows) {
@@ -288,5 +290,7 @@ export function tripPublicInfo(tripId: string): TripPublicInfo {
     count: rows.length,
     coverPath,
     titles: rows.map((r) => r.title ?? "").filter(Boolean).slice(0, 5),
+    // 行是按时间升序排的，最后一条就是最新的；没作品时给 null
+    lastAt: rows.length ? rows[rows.length - 1].at : null,
   };
 }

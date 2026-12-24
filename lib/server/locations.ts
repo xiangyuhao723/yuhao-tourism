@@ -212,7 +212,7 @@ export function locationsForMap(opts: { includePrivate?: boolean } = {}): {
  * 位置对外能看见什么：名字、公开作品数、封面。
  * 私密作品不算数——分享出去的页面不该露出私密照片。
  */
-export function locationPublicInfo(id: string): { name: string; count: number; coverPath: string | null } | null {
+export function locationPublicInfo(id: string): { name: string; count: number; coverPath: string | null; lastAt: number | null } | null {
   const db = getDb();
   const loc = db.prepare("SELECT id, name FROM locations WHERE id = ?").get(id) as
     | { id: string; name: string }
@@ -223,6 +223,8 @@ export function locationPublicInfo(id: string): { name: string; count: number; c
       `SELECT
          (SELECT COUNT(*) FROM media
            WHERE location_id = ? AND visibility != 'private' AND status IN ('ready','pending')) AS count,
+         (SELECT MAX(COALESCE(taken_at, created_at)) FROM media
+           WHERE location_id = ? AND visibility != 'private' AND status IN ('ready','pending')) AS last_at,
          (SELECT mf.path FROM media m
             JOIN media_files mf ON mf.media_id = m.id AND mf.variant IN ('large','poster','thumb')
            WHERE m.location_id = ? AND m.visibility != 'private' AND m.status IN ('ready','pending')
@@ -231,6 +233,6 @@ export function locationPublicInfo(id: string): { name: string; count: number; c
                     m.created_at ASC
            LIMIT 1) AS cover_path`,
     )
-    .get(id, id) as { count: number; cover_path: string | null };
-  return { name: loc.name, count: row.count, coverPath: row.cover_path };
+    .get(id, id, id) as { count: number; last_at: number | null; cover_path: string | null };
+  return { name: loc.name, count: row.count, coverPath: row.cover_path, lastAt: row.last_at };
 }

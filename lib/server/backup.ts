@@ -251,7 +251,7 @@ export async function createBackup(dataDir: string, reason = "manual"): Promise<
       throw err;
     }
 
-    return {
+    const info = {
       file: outPath,
       name: outName,
       bytes: statSync(outPath).size,
@@ -259,9 +259,70 @@ export async function createBackup(dataDir: string, reason = "manual"): Promise<
       reason,
       counts: manifest.counts,
     };
+    // 记一笔"本机快照成功过"，给后台健康度与部署检查用
+    recordHealth(dataDir, { lastLocalAt: info.createdAt, lastLocalName: info.name, lastLocalBytes: info.bytes, lastLocalReason: reason });
+    return info;
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+}
+
+/**
+ * 备份健康度：一份 `backups/.health.json`，记"最后一次成功备份/最后一次成功推异地"是什么时候。
+ *
+ * 为什么要单独记：**备份没跑和备份跑坏了，外观完全一样**——日志没人看，
+ * 等到要还原时才发现最近一份是三个月前的，代价最大。所以把这件事变成一个能显示、
+ * 能被脚本判定的事实，而不是靠人记得去翻容器日志。
+ *
+ * 本机那份即使这个文件丢了也能从目录里重算（listBackups 就是真相），
+ * 但"异地最后一次成功推送"只有推的那一刻知道，必须记下来。
+ */
+export interface BackupHealth {
+  lastLocalAt?: string;
+  lastLocalName?: string;
+  lastLocalBytes?: number;
+  lastLocalReason?: string;
+  lastSyncAt?: string;
+  lastSyncTarget?: string;
+  lastSyncPushed?: number;
+  lastSyncRemote?: number;
+  lastSyncSkipped?: number;
+  lastSyncError?: string;
+  lastSyncErrorAt?: string;
+}
+
+function healthFile(dataDir: string): string {
+  return path.join(backupsDir(dataDir), ".health.json");
+}
+
+export function readBackupHealth(dataDir: string): BackupHealth {
+  try {
+    const raw = readFileSync(healthFile(dataDir), "utf8");
+    const parsed = JSON.parse(raw) as BackupHealth;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 合并写：只覆盖传进来的字段。写失败不影响备份本身（备份文件已经落盘了） */
+export function recordHealth(dataDir: string, patch: BackupHealth): BackupHealth {
+  const next = { ...readBackupHealth(dataDir), ...patch };
+  try {
+    mkdirSync(backupsDir(dataDir), { recursive: true });
+    writeFileSync(healthFile(dataDir), JSON.stringify(next, null, 2));
+  } catch {
+    /* 记不上就算了，下次成功时会再记 */
+  }
+  return next;
+}
+
+/** 距离上次成功多久（毫秒）；从没成功过返回 null */
+export function hoursSince(iso?: string): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  return (Date.now() - t) / 3_600_000;
 }
 
 export function listBackups(dataDir: string): BackupInfo[] {
