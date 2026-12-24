@@ -235,9 +235,21 @@ export async function createBackup(dataDir: string, reason = "manual"): Promise<
     writeFileSync(path.join(staging, "manifest.json"), JSON.stringify(manifest, null, 2));
 
     // 4. 打包（--exclude 挡掉任何意外的临时/锁文件；-C staging 让包内路径干净）
+    // media 目录可能压根不存在（刚部署、还没传过照片），这时别把它列进去，
+    // 否则 tar 会因为 "Cannot stat" 直接失败。
     const outName = `backup-${id}.tar.gz`;
     const outPath = path.join(backupsDir(dataDir), outName);
-    await run("tar", ["-czf", outPath, "-C", staging, "app.db", "media", "manifest.json"]);
+    const packParts = ["app.db", "manifest.json"];
+    if (statSync(stagedMedia, { throwIfNoEntry: false })) packParts.splice(1, 0, "media");
+    // 先写到 .part 再改名：tar 中途失败不会留下一个看着正常、其实损坏的快照
+    const partPath = `${outPath}.part`;
+    try {
+      await run("tar", ["-czf", partPath, "-C", staging, ...packParts]);
+      renameSync(partPath, outPath);
+    } catch (err) {
+      rmSync(partPath, { force: true });
+      throw err;
+    }
 
     return {
       file: outPath,

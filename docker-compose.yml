@@ -1,0 +1,90 @@
+# 生产编排：web（Next.js）+ caddy（自动 HTTPS 的反代）。
+#
+# 数据都在卷 yh-data 里（app.db + media/ + uploads/ + backups/），
+# 换 web 镜像 = 重建容器，卷原封不动 —— 这就是"更新不丢数据"的结构保证。
+#
+# 用法：
+#   cp .env.production.example .env.production   # 填好口令与密钥
+#   docker compose up -d --build
+#   node scripts/deploy-check.mjs https://你的域名
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        # 国内机器装 ffmpeg 用阿里云源快很多；海外机器留空（默认官方源）
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-mirrors.aliyun.com}
+    image: yuhao-tourism:latest
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      PORT: "3000"
+    volumes:
+      - yh-data:/data
+      # 快照加密口令：只读挂进来，别进镜像也别进 git
+      - ./secrets/backup-passphrase:/run/secrets/backup-passphrase:ro
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/map-data').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 定时备份 + 异地同步：和 web 用同一个镜像、同一个数据卷，
+  # 每隔 BACKUP_INTERVAL_SECONDS 秒新建一份快照并推到异地（站外那份是加密信封）。
+  backup:
+    image: yuhao-tourism:latest
+    restart: unless-stopped
+    # 镜像默认的 entrypoint 是"迁移 + 起 web"，这个服务只要循环备份，所以覆盖掉
+    entrypoint: ["sh", "scripts/backup-loop.sh"]
+    working_dir: /app
+    env_file:
+      - .env.production
+    environment:
+      DATA_DIR: /data
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
+    volumes:
+      - yh-data:/data
+      - ./secrets/backup-passphrase:/run/secrets/backup-passphrase:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  yh-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,16 @@
+# 构建镜像时不要带进去的东西（越小越快，也避免把密钥带进镜像层）
+node_modules
+.next
+.git
+.gitignore
+data/runtime
+secrets
+.env
+.env.local
+.env.*.local
+.env.production
+*.log
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+.vercel

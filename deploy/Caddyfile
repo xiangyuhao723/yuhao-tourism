@@ -1,0 +1,29 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	# 分片上传一片 8MB，反代留出余量；Caddy 默认不限，写出来是为了别换成 nginx 时忘了调
+	request_body {
+		max_size 20MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# /api /tiles /map /font 都由 web 处理，瓦片同域反代与磁盘缓存在应用里做
+	reverse_proxy web:3000
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "seed": "node scripts/seed.mjs",
+    "migrate": "node scripts/migrate.mjs",
     "glyphs": "node scripts/fetch-glyphs.mjs",
     "backup": "node scripts/backup.mjs create",
     "backup:list": "node scripts/backup.mjs list",

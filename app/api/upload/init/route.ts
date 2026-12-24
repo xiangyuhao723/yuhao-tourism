@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/server/auth";
 import { mediaKind, validCoords } from "@/lib/server/ingest";
 import { CHUNK_BYTES, createSession, MAX_TOTAL_BYTES, sweepStale } from "@/lib/server/uploads";
+import { clientIp, hit } from "@/lib/server/ratelimit";
 
 /**
  * 分片上传第 1 步：开一个会话，告诉前端要切几片。
@@ -10,6 +11,15 @@ import { CHUNK_BYTES, createSession, MAX_TOTAL_BYTES, sweepStale } from "@/lib/s
 export async function POST(req: Request) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
+  }
+
+  // 一次会话能传 2GB，这里再压一道：一小时只准开 30 个会话
+  const limit = hit(`upload:${clientIp(req)}`, 30, 60 * 60 * 1000);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "上传开得太频繁了，过一会儿再来" },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
   }
 
   const body = (await req.json().catch(() => null)) as {

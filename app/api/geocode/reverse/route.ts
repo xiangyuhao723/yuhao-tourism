@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { amapEnabled, reverseGeocode } from "@/lib/server/amap";
 import { placeName } from "@/lib/server/locations";
+import { clientIp, hit } from "@/lib/server/ratelimit";
 
 /**
  * 坐标 → 地点名。
@@ -9,6 +10,15 @@ import { placeName } from "@/lib/server/locations";
  * 这样后台地图上点一下预览到的名字，就是存进去会看到的那个。
  */
 export async function GET(req: Request) {
+  // 公开接口，同样限流，别让人拿高德配额当免费服务用
+  const limit = hit(`geocode-rev:${clientIp(req)}`, 60, 60_000);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "请求太频繁，歇一会儿再试" },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
+  }
+
   const url = new URL(req.url);
   const lat = Number(url.searchParams.get("lat"));
   const lng = Number(url.searchParams.get("lng"));
