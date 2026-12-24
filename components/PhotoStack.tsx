@@ -1,6 +1,7 @@
 "use client";
 
 import { MediaImage } from "./MediaImage";
+import CopyLinkButton from "./CopyLinkButton";
 import type { Media } from "@/lib/types";
 
 /**
@@ -10,11 +11,14 @@ import type { Media } from "@/lib/types";
 export default function PhotoStack({
   media,
   name,
+  locationId,
   onOpen,
   onClose,
 }: {
   media: Media[];
   name: string;
+  /** 有 id 才能给出分享链接 /p/<位置> */
+  locationId?: string;
   onOpen: (index: number) => void;
   onClose: () => void;
 }) {
@@ -26,6 +30,7 @@ export default function PhotoStack({
         <div className="stack-title">
           {name}
           <span className="stack-count">{media.length} 个作品</span>
+          {locationId && <CopyLinkButton path={`/p/${locationId}`} />}
         </div>
 
         <div className="stack-cards">

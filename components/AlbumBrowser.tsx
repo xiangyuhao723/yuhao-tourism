@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import CopyLinkButton from "./CopyLinkButton";
 import { MediaImage } from "./MediaImage";
 import { formatDate } from "@/lib/data";
 import type { Media, Section, Trip } from "@/lib/types";
@@ -16,16 +17,19 @@ export default function AlbumBrowser({
   trips,
   sections,
   media,
+  initialTripId,
   onClose,
   onOpenMedia,
 }: {
   trips: Trip[];
   sections: Section[];
   media: Media[];
+  /** 分享链接 /t/<篇章> 直接进到这一篇 */
+  initialTripId?: string;
   onClose: () => void;
   onOpenMedia: (list: Media[], index: number) => void;
 }) {
-  const [tripId, setTripId] = useState<string | null>(null);
+  const [tripId, setTripId] = useState<string | null>(initialTripId ?? null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -100,7 +104,10 @@ export default function AlbumBrowser({
 
       {current && (
         <>
-          <h2 className="album-h">{current.title}</h2>
+          <div className="album-detail-head">
+            <h2 className="album-h">{current.title}</h2>
+            <CopyLinkButton path={`/t/${current.id}`} />
+          </div>
           {current.summary && <p className="album-sub">{current.summary}</p>}
           {ordered.length === 0 && <p className="muted">这一篇还没有能看的照片。</p>}
           {ordered.map((g) => (

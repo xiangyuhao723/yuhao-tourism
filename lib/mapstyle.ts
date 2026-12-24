@@ -224,6 +224,17 @@ export function paletteFor(theme: ThemeId): MapPalette {
   return PALETTES[theme] ?? DARK;
 }
 
+/**
+ * 瓦片与字形必须给**绝对地址**。
+ *
+ * maplibre 是在 Web Worker 里发这些请求的，Worker 里没有基准地址，
+ * 相对路径会直接抛 "Failed to construct 'Request'"，结果就是底图一片空白。
+ * （不能用 new URL() 转，它会把 {z} 里的花括号百分号编码掉，模板就废了。）
+ */
+function abs(path: string): string {
+  return typeof window === "undefined" ? path : window.location.origin + path;
+}
+
 // ---- 样式拼装 ----
 
 /** 极简底图样式：不接任何瓦片服务，世界轮廓用本地 GeoJSON */
@@ -231,7 +242,7 @@ export function baseStyle(p: MapPalette): StyleSpecification {
   return {
     version: 8,
     // 数字标签用的字体，自托管一份，底图与文字都不依赖外部服务
-    glyphs: "/font/{fontstack}/{range}.pbf",
+    glyphs: abs("/font/{fontstack}/{range}.pbf"),
     sources: {},
     layers: [{ id: "bg", type: "background", paint: { "background-color": p.sea } }],
   };
@@ -259,11 +270,16 @@ export function countryStyle(p: MapPalette) {
  * 中文标注要走自托管字形文件或 DOM 标签，见 README「地图精细度」。
  * 瓦片取不到时地图退化成原来的纯色世界轮廓，不会变空白。
  */
-export const OSM_TILES = "https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf";
+export const OSM_TILES = "/tiles/{z}/{x}/{y}.pbf";
 
+/**
+ * 瓦片走同域（/tiles），由服务端反代上游并做磁盘缓存。
+ * 直接指向 openfreemap 的话：装广告拦截的访客会丢掉全部精细层，
+ * 国内访问也慢（一个往返 0.6–3.4 秒）。反代与缓存在 lib/server/tiles.ts。
+ */
 export const OSM_SOURCE: VectorSourceSpecification = {
   type: "vector",
-  tiles: [OSM_TILES],
+  tiles: [abs(OSM_TILES)],
   minzoom: 0,
   maxzoom: 14,
 };

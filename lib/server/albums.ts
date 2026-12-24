@@ -240,3 +240,53 @@ export function resolveGroup(
   if (auto) return { tripId: idx.tripOfSection.get(auto) ?? null, sectionId: auto };
   return { tripId: null, sectionId: null };
 }
+
+/**
+ * 篇章对外能看见什么：公开照片数、封面（派生文件相对路径）、前几条标题。
+ *
+ * 归属按 resolveGroup 的同一套规则算（直接归篇章 / 归篇章下的景点 / 景点绑的位置自动归组），
+ * 私密照片一律不算数——分享出去的页面不该露出私密作品。
+ */
+export interface TripPublicInfo {
+  count: number;
+  coverPath: string | null;
+  titles: string[];
+}
+
+export function tripPublicInfo(tripId: string): TripPublicInfo {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT m.id, m.title FROM media m
+        WHERE m.visibility != 'private' AND m.status IN ('ready','pending')
+          AND (
+            m.trip_id = ?
+            OR m.section_id IN (SELECT id FROM sections WHERE trip_id = ?)
+            OR m.location_id IN (SELECT location_id FROM sections WHERE trip_id = ? AND location_id IS NOT NULL)
+          )
+        ORDER BY COALESCE(m.taken_at, m.created_at) ASC, m.created_at ASC`,
+    )
+    .all(tripId, tripId, tripId) as { id: string; title: string | null }[];
+
+  let coverPath: string | null = null;
+  for (const row of rows) {
+    const f = db
+      .prepare(
+        `SELECT path FROM media_files
+          WHERE media_id = ? AND variant IN ('large','poster','thumb')
+          ORDER BY CASE variant WHEN 'large' THEN 0 WHEN 'poster' THEN 1 ELSE 2 END
+          LIMIT 1`,
+      )
+      .get(row.id) as { path: string } | undefined;
+    if (f?.path) {
+      coverPath = f.path;
+      break;
+    }
+  }
+
+  return {
+    count: rows.length,
+    coverPath,
+    titles: rows.map((r) => r.title ?? "").filter(Boolean).slice(0, 5),
+  };
+}

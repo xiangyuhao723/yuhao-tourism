@@ -2369,3 +2369,142 @@ a {
   display: inline-block;
   text-decoration: none;
 }
+
+/* ---------- 分享链接 ---------- */
+
+/* 篇章详情那行：标题 + 复制链接按钮 */
+.album-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.album-detail-head .album-h {
+  margin: 0;
+}
+
+.share-btn {
+  padding: 4px 11px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 牌堆标题那行也塞一个按钮，靠右 */
+.stack-title .share-btn {
+  margin-left: auto;
+}
+
+/* ---------- 关于页 ---------- */
+
+.about {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 24px 90px;
+}
+
+.about-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.about-top h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.about-tagline {
+  margin: 6px 0 0;
+  color: var(--accent);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+}
+
+.about-desc {
+  margin: 18px 0 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.85;
+}
+
+.about-stats {
+  display: flex;
+  gap: 34px;
+  margin: 28px 0 34px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.about-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.about-stats b {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--accent-soft);
+}
+
+.about-stats span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.about-block {
+  margin-bottom: 30px;
+}
+
+.about-block h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--accent-soft);
+}
+
+.about-block p,
+.about-block li {
+  font-size: 13.5px;
+  line-height: 1.9;
+  color: var(--text-2);
+}
+
+.about-block ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.about-block a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.35);
+}
+
+.about-block a:hover {
+  border-bottom-color: var(--accent);
+}
+
+.about-links {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.about-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 40px;
+}
+
+.about-actions .ghost-btn {
+  display: inline-block;
+  text-decoration: none;
+}

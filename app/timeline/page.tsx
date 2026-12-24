@@ -44,6 +44,9 @@ export default function TimelinePage() {
           <Link className="ghost-btn" href="/">
             回到地图
           </Link>
+          <Link className="ghost-btn" href="/about">
+            关于
+          </Link>
           <Link className="ghost-btn" href="/admin">
             后台
           </Link>
