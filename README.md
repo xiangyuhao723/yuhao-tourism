@@ -117,6 +117,9 @@ node scripts/deploy-check.mjs https://你的域名   # 逐条自检：页面/接
 
 要点：
 
+- **买什么机器**：实测常驻 163MB、sharp 出图峰值 +66MB、ffmpeg 转 4K 峰值 +424MB、镜像 650MB。
+  **最低 1 核 / 2GB / 20GB，推荐 1–2 核 / 4GB / 35–60GB**。核数对本站几乎没用（转码单线程、任务队列串行），
+  钱应该花在内存和磁盘上。要 x86_64、要能跑 Docker、要能挂卷、要能开 80/443。详见 [docs/04 §6](docs/04-技术选型与部署.md)
 - **迁移自动跑**：容器启动时 `docker-entrypoint.sh` 先按 `lib/db/migrations/*.sql` 补齐表结构再起服务，只做增量，重复跑安全
 - **备份链路要有证明**：`npm run backup:health` 检查"本机有快照 + 包能读出 manifest + 异地目录真有副本"，后台两节也会显示"最近一次成功是多久前"和瓦片缓存占用。`deploy-upgrade.sh` 第一步就跑这个检查，不健康会拒绝继续升级
 - **瓦片缓存有上限**：`TILE_CACHE_MAX_MB`（默认 256MB），超了按最久没用淘汰，不会把放着照片的那块盘吃光
@@ -229,6 +232,7 @@ python3 scripts/check-exif.py ~/Downloads/某次旅行
 | 大文件分片上传 | **已实现**：`/api/upload/init` → `/api/upload/part` → `/api/upload/complete`，8MB 一片写进 `data/runtime/uploads/<会话>/`，全部到齐后按片号顺序拼成 `original` 再登记入库，单文件上限 2GB；同片号覆盖写，所以掉线重发那一片是安全的；没传完的会话 24 小时后自动回收。整份上传的 `/api/upload` 保留给小文件与脚本 | 反向代理要把 `client_max_body_size` 设到 ≥16MB（一片 8MB，留余量），见 docs/04 |
 | 单张原图（docs/05 Q8） | **已实现**：查看器里的"查看原图"按钮走 `/api/media/:id/original`，把 `original` 全尺寸重编码成 WebP（q90）返回，**只给像素不给元数据** —— 原图里的 GPS、拍摄时间、设备型号、原始文件名不会流到访客手上；私密作品与视频不开放。`/api/file/*` 依旧硬挡 `original.*`，原文件从不直接对外 | 没做"下载原图"按钮（浏览器右键即可）；若以后要让访客下载，考虑加水印或改成一次性签名链接 |
 | 备份与恢复 | **已实现**（见上"备份与恢复"） | — |
+| 本机快照按份数保留（docs/04 §5 的"每日/每周/每月分档"） | **未实现**：compose 的 `backup` 服务每 6 小时建一份快照推给异地，**但本机这一侧只增不减**（自动 keep-N 只发生在异地目标端） | **上线前必须补**——一轮 6 小时 = 一个月 120 份，一份 25MB（照片多起来是 1.7GB），不限份数会自己把盘吃光。份数按实际机器算，见 [docs/04 §6.4](docs/04-技术选型与部署.md) |
 | 异地同步 | **已实现**：dir / rsync / R2 三种目标，保留最近 N 份并清旧；R2 走官方 aws 客户端 | R2 那条路缺真实密钥，还没端到端验证过；拿到 key 后 `npm run sync:check` 先看配置 |
 | 底图只用 Natural Earth 轮廓（docs 已更新） | **已实现**：叠 OpenStreetMap 矢量瓦片精细层（OpenFreeMap 托管，无 key），区划/水系/路网/建筑/中文地名，最大缩放 z12 → z16；字形自托管（`npm run glyphs`）。**瓦片已改同域反代 + 磁盘缓存**（`/tiles/{z}/{x}/{y}.pbf` → `lib/server/tiles.ts`），不再直连 `tiles.openfreemap.org` | 装了广告拦截的访客不会再丢精细层（EasyPrivacy 有 `||tiles.openfreemap.org/planet`）；缓存目录 `TILE_CACHE_DIR` 在数据卷里，换底图时清掉即可 |
 | 后台会话密钥 | **已收紧**：生产环境没有 `SESSION_SECRET`（或短于 16 字符）时后台整体停用，不再用兜底值——兜底值写在公开仓库里等于公开的签名密钥，谁都能伪造后台 cookie | 部署到 VPS 时记得设 `SESSION_SECRET`（32 字节随机十六进制串）；没设时登录框会直接告诉你原因，公开页面照常 |
